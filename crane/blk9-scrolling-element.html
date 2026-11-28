@@ -1,0 +1,85 @@
+<!DOCTYPE html>
+<meta charset="utf-8">
+<title>Crane: document.scrollingElement (CSSOM View 4.1, scrollingElement getter steps)</title>
+<link rel="help" href="https://drafts.csswg.org/cssom-view/#dom-document-scrollingelement">
+<script src="/resources/testharness.js"></script>
+<script src="/resources/testharnessreport.js"></script>
+<body>
+<script>
+// Step 2: a document that is not in quirks mode answers its root element.
+test(() => {
+  assert_equals(document.compatMode, "CSS1Compat");
+  assert_equals(document.scrollingElement, document.documentElement);
+}, "standards mode: the root element");
+
+test(() => {
+  const doc = document.implementation.createHTMLDocument("");
+  assert_equals(doc.scrollingElement, doc.documentElement);
+  doc.removeChild(doc.documentElement);
+  // Step 3: no root element.
+  assert_equals(doc.scrollingElement, null);
+}, "standards mode: null without a root element");
+
+test(() => {
+  const doc = document.implementation.createDocument("http://www.w3.org/2000/svg", "svg", null);
+  assert_equals(doc.scrollingElement, doc.documentElement);
+}, "a non-HTML root element is the scrolling element in standards mode");
+
+test(() => {
+  // The crashtest's own statement: the scroll must not throw.
+  document.scrollingElement.scrollTop = 3000;
+}, "setting scrollTop on the scrolling element does not throw");
+
+function quirksFrame() {
+  return new Promise(resolve => {
+    const frame = document.createElement("iframe");
+    // Not srcdoc: an iframe srcdoc document is never in quirks mode.
+    frame.src = URL.createObjectURL(new Blob(["<html><body>quirks</body></html>"], {type: "text/html"}));
+    frame.onload = () => resolve(frame);
+    document.body.appendChild(frame);
+  });
+}
+
+// Step 1: quirks mode answers the body element unless it is potentially
+// scrollable (a box, and overflow neither visible nor clip on both it and
+// its parent, the parent's clip read as hidden).
+promise_test(async t => {
+  const frame = await quirksFrame();
+  t.add_cleanup(() => frame.remove());
+  const doc = frame.contentDocument;
+  assert_equals(doc.compatMode, "BackCompat");
+  assert_equals(doc.scrollingElement, doc.body, "default");
+
+  doc.documentElement.style.overflow = "scroll";
+  doc.body.style.overflow = "scroll";
+  assert_equals(doc.scrollingElement, null, "body and root both scroll");
+
+  doc.documentElement.style.overflow = "clip";
+  doc.body.style.overflow = "auto";
+  assert_equals(doc.scrollingElement, null, "the root's clip counts as hidden");
+
+  doc.body.style.overflow = "clip";
+  assert_equals(doc.scrollingElement, doc.body, "the body's own clip does not scroll");
+
+  doc.body.style.overflow = "hidden";
+  doc.documentElement.style.overflow = "visible";
+  assert_equals(doc.scrollingElement, doc.body, "a visible root");
+
+  doc.documentElement.style.overflow = "hidden";
+  doc.body.style.display = "none";
+  assert_equals(doc.scrollingElement, doc.body, "a body with no box");
+}, "quirks mode: the body element unless it is potentially scrollable");
+
+promise_test(async t => {
+  const frame = await quirksFrame();
+  t.add_cleanup(() => frame.remove());
+  const doc = frame.contentDocument;
+  doc.body.remove();
+  assert_equals(doc.scrollingElement, null, "no body");
+  doc.documentElement.appendChild(doc.createElement("frameset"));
+  assert_equals(doc.scrollingElement, null, "a frameset is not a body");
+  doc.documentElement.appendChild(doc.createElementNS("urn:x", "body"));
+  assert_equals(doc.scrollingElement, null, "a non-HTML body is not the body");
+}, "quirks mode: null without an HTML body child of the root");
+</script>
+</body>

@@ -1,0 +1,48 @@
+<!DOCTYPE html>
+<meta charset="utf-8">
+<title>Crane: window.find() selects without a selectstart event</title>
+<!-- The Selection API fires selectstart only for a selection change "in
+     response to a user initiated action"; find() is script's. Blink
+     (Editor::FindString -> FrameSelection::SetSelectionAndEndTyping) and
+     WebKit (Editor::findString -> FrameSelection::setSelection) fire none;
+     Firefox 161 does. Chrome 158 headless probe (lane blk9): one selectstart,
+     from execCommand("selectAll"), and find("AAA") returns true inside its
+     listener. This is why selection/crashtests/selectall-and-find-svg-text-
+     on-selectstart.html times out in Chrome and Safari (integrator ruling,
+     2026-11-28: follows-majority, matches chrome and safari). -->
+<script src="/resources/testharness.js"></script>
+<script src="/resources/testharnessreport.js"></script>
+<body>
+<p id="target">AAA</p>
+<script>
+async_test(t => {
+  let count = 0;
+  const results = [];
+  document.addEventListener("selectstart", t.step_func(() => {
+    count++;
+    results.push(window.find("AAA"));
+  }));
+  getSelection().removeAllRanges();
+  document.execCommand("selectAll");
+  t.step_timeout(() => {
+    assert_equals(count, 1, "one selectstart: execCommand's; find fires none");
+    assert_array_equals(results, [true], "find found the text");
+    t.done();
+  }, 100);
+}, "find() inside a selectstart listener fires no selectstart of its own");
+
+test(() => {
+  getSelection().removeAllRanges();
+  let count = 0;
+  const listener = () => count++;
+  document.addEventListener("selectstart", listener);
+  try {
+    assert_true(window.find("AAA"));
+  } finally {
+    document.removeEventListener("selectstart", listener);
+  }
+  assert_equals(count, 0);
+  assert_equals(getSelection().toString(), "AAA");
+}, "find() with no selection fires no selectstart");
+</script>
+</body>

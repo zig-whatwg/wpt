@@ -1,0 +1,112 @@
+<!DOCTYPE html>
+<meta charset="utf-8">
+<title>Crane: designMode = "on" puts a caret at the first editable position when there is no selection</title>
+<!-- Integrator rulings (lane blk9, 2026-11-28 6:44 AM and 7:04 AM ET): Gecko's
+     behaviour. The caret comes when designMode makes the document editable
+     and the selection has no range (HTMLEditor::InitEditorContentAndSelection,
+     editor/libeditor/HTMLEditSubActionHandler.cpp, runs then), and it goes
+     where Gecko's HTMLEditor::MaybeCollapseSelectionAtFirstEditableNode
+     (editor/libeditor/HTMLEditor.cpp) puts it: at the first visible character
+     of the first editable text, before a first void element, at the start of
+     the closest editable block when a non-editable element comes first, else
+     at the start of the body (Firefox 161 headless probe). Chrome and Firefox
+     pass editing/crashtests/designMode-caret-change.html, which needs the
+     selectionchange this makes. -->
+<script src="/resources/testharness.js"></script>
+<script src="/resources/testharnessreport.js"></script>
+<body>
+<script>
+function frame(t, markup) {
+  return new Promise(resolve => {
+    const f = document.createElement("iframe");
+    f.srcdoc = markup;
+    f.onload = () => resolve(f);
+    t.add_cleanup(() => f.remove());
+    document.body.appendChild(f);
+  });
+}
+
+promise_test(async t => {
+  const f = await frame(t, "<body><p>one</p><p>two</p></body>");
+  const doc = f.contentDocument, sel = doc.getSelection();
+  assert_equals(sel.rangeCount, 0);
+  const changed = new Promise(resolve => doc.addEventListener("selectionchange", resolve, { once: true }));
+  doc.designMode = "on";
+  assert_equals(sel.rangeCount, 1, "a caret");
+  assert_true(sel.isCollapsed);
+  assert_equals(sel.anchorNode, doc.body.firstChild.firstChild, "in the first text");
+  assert_equals(sel.anchorOffset, 0, "at its start");
+  await changed;
+}, "with no selection: collapsed at the first editable text, and selectionchange fires");
+
+function caretFor(markup) {
+  return t => frame(t, markup).then(f => {
+    const doc = f.contentDocument, sel = doc.getSelection();
+    doc.designMode = "on";
+    return { doc, sel };
+  });
+}
+
+promise_test(async t => {
+  const { doc, sel } = await caretFor("<body><div>text<br></div></body>")(t);
+  assert_equals(sel.anchorNode, doc.body.firstChild.firstChild);
+  assert_equals(sel.anchorOffset, 0);
+}, "text before a <br>: the text's start");
+
+promise_test(async t => {
+  const { doc, sel } = await caretFor("<body>\n  <p>  x y</p></body>")(t);
+  const text = doc.querySelector("p").firstChild;
+  assert_equals(sel.anchorNode, text, "invisible white space is passed over");
+  assert_equals(sel.anchorOffset, 2, "the first visible character");
+}, "leading collapsible white space is skipped");
+
+promise_test(async t => {
+  const { doc, sel } = await caretFor("<body><span></span><img><p>a</p></body>")(t);
+  assert_equals(sel.anchorNode, doc.body, "before the first void element");
+  assert_equals(sel.anchorOffset, 1, "an empty inline element is passed over");
+}, "a void element first: the caret goes before it");
+
+promise_test(async t => {
+  const { doc, sel } = await caretFor("<body><p></p><p>b</p></body>")(t);
+  assert_equals(sel.anchorNode, doc.body.lastChild.firstChild, "an empty block is passed over");
+  assert_equals(sel.anchorOffset, 0);
+}, "an empty block is passed over");
+
+promise_test(async t => {
+  const f = await frame(t, "<body></body>");
+  const doc = f.contentDocument, sel = doc.getSelection();
+  doc.designMode = "on";
+  assert_equals(sel.anchorNode, doc.body, "an empty body");
+  assert_equals(sel.anchorOffset, 0);
+}, "an empty body");
+
+promise_test(async t => {
+  const f = await frame(t, "<html><head></head></html>");
+  const doc = f.contentDocument, sel = doc.getSelection();
+  doc.body.remove();
+  doc.designMode = "on";
+  assert_equals(sel.rangeCount, 0, "no body: no caret");
+}, "a document with no body gets no caret");
+
+promise_test(async t => {
+  const f = await frame(t, "<body><p>one</p><p>two</p></body>");
+  const doc = f.contentDocument, sel = doc.getSelection();
+  const first = doc.body.firstChild.firstChild;
+  sel.collapse(first, 1);
+  doc.designMode = "on";
+  assert_equals(sel.anchorNode, first, "an existing range is kept");
+  assert_equals(sel.anchorOffset, 1);
+}, "an existing selection is left alone");
+
+promise_test(async t => {
+  const f = await frame(t, "<body><p>one</p></body>");
+  const doc = f.contentDocument, sel = doc.getSelection();
+  doc.designMode = "on";
+  sel.removeAllRanges();
+  doc.designMode = "on";
+  assert_equals(sel.rangeCount, 0, "designMode already on: nothing changes");
+  doc.designMode = "off";
+  assert_equals(sel.rangeCount, 0, "turning it off places nothing");
+}, "only the switch to on places the caret");
+</script>
+</body>

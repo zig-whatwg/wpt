@@ -1,0 +1,114 @@
+<!DOCTYPE html>
+<meta charset="utf-8">
+<title>Crane: loading=lazy defers a media element's resource selection</title>
+<link rel="help" href="https://html.spec.whatwg.org/multipage/media.html#attr-media-loading">
+<!-- HTML (whatwg/html#11980, #12970, #12972) defers the resource fetch of a
+     media element whose loading attribute is Lazy until its lazy load
+     resumption steps run: the lazy load intersection observer, the loading
+     attribute turning Eager, load(), play(). Integrator ruling (lane blk9,
+     2026-11-28 6:44 AM ET): Chrome's ordering - the only engine that ships
+     it (html_media_element.cc SelectMediaResource,
+     LazyMediaHelper::ShouldDeferMediaLoad) defers before networkState
+     becomes NETWORK_LOADING and before loadstart, as the WPT files assert;
+     whatwg/html#12973 (the editor) says the spec should move its check
+     there. -->
+<script src="/resources/testharness.js"></script>
+<script src="/resources/testharnessreport.js"></script>
+<body>
+<style>.hidden { display: none; }</style>
+<script>
+const SRC = "/media/sine440.mp3";
+function lazyAudio(t) {
+  const audio = document.createElement("audio");
+  audio.loading = "lazy";
+  audio.controls = true;
+  const events = [];
+  audio.addEventListener("loadstart", () => events.push("loadstart"));
+  t.add_cleanup(() => { audio.removeAttribute("src"); audio.remove(); });
+  return { audio, events };
+}
+// Two rendering opportunities (the lazy load observer is checked at "update
+// the rendering"), then a task for the queued events.
+const tick = () => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => step_timeout(resolve, 200))));
+
+promise_test(async t => {
+  const { audio, events } = lazyAudio(t);
+  audio.src = SRC;
+  await tick();
+  assert_array_equals(events, [], "no loadstart while disconnected");
+  assert_equals(audio.networkState, HTMLMediaElement.NETWORK_IDLE, "deferred: NETWORK_IDLE");
+  assert_equals(audio.readyState, HTMLMediaElement.HAVE_NOTHING);
+}, "a disconnected lazy media element defers its resource selection");
+
+promise_test(async t => {
+  const { audio, events } = lazyAudio(t);
+  audio.className = "hidden";
+  document.body.appendChild(audio);
+  audio.src = SRC;
+  await tick();
+  assert_array_equals(events, [], "no loadstart: a display:none element never intersects");
+  audio.className = "";
+  await tick();
+  assert_array_equals(events, ["loadstart"], "rendered, it intersects and resumes");
+}, "a lazy media element that is not rendered waits until it is");
+
+promise_test(async t => {
+  const { audio, events } = lazyAudio(t);
+  audio.src = SRC;
+  await tick();
+  assert_array_equals(events, []);
+  audio.loading = "eager";
+  await tick();
+  assert_array_equals(events, ["loadstart"], "the loading attribute turning Eager resumes");
+}, "loading = eager resumes a deferred load");
+
+promise_test(async t => {
+  const { audio, events } = lazyAudio(t);
+  audio.src = SRC;
+  await tick();
+  audio.load();
+  await tick();
+  // HTML's load() invokes the resumption steps and then the media element
+  // load algorithm, whose resource selection defers again while loading is
+  // Lazy (whatwg/html#12975); Chrome 158 agrees.
+  assert_array_equals(events, [], "load() leaves a lazy element deferred");
+  assert_equals(audio.networkState, HTMLMediaElement.NETWORK_IDLE);
+}, "load() on a deferred element defers it again");
+
+promise_test(async t => {
+  const { audio, events } = lazyAudio(t);
+  audio.src = SRC;
+  await tick();
+  // HTML play() step 3 invokes the lazy load resumption steps (a deliberate
+  // revision in whatwg/html#11980; #12975: "play() doesn't have this
+  // problem"). Chrome 158 does not (it resumes only from the loading
+  // attribute and its intersection helper: LoadDeferredMediaIfNeeded's call
+  // sites) - it shipped before the revision. Integrator ruling 2026-11-28
+  // 7:51 AM ET: the newer spec.
+  audio.play().catch(() => {});
+  await tick();
+  assert_array_equals(events, ["loadstart"], "play() resumes");
+}, "play() resumes a deferred load");
+
+promise_test(async t => {
+  const { audio, events } = lazyAudio(t);
+  audio.controls = false;
+  document.body.appendChild(audio);
+  // HTML 15.4.1: an audio element not exposing a user interface is expected
+  // to compute display to none (all three: audio:not([controls]) { display:
+  // none !important } in their UA sheets), so it never intersects.
+  assert_equals(getComputedStyle(audio).display, "none");
+  audio.src = SRC;
+  await tick();
+  assert_array_equals(events, [], "an audio element with no controls is not rendered: no load");
+}, "a lazy audio element with no controls never loads");
+
+promise_test(async t => {
+  const { audio, events } = lazyAudio(t);
+  audio.loading = "eager";
+  audio.src = SRC;
+  await tick();
+  assert_array_equals(events, ["loadstart"], "an eager element loads at once");
+}, "an eager media element is not deferred");
+</script>
+</body>

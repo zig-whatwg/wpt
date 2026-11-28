@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<meta charset="utf-8">
+<title>Crane: execCommand("selectAll") fires selectstart before it selects</title>
+<link rel="help" href="https://w3c.github.io/selection-api/#selectstart-event">
+<link rel="help" href="https://w3c.github.io/editing/docs/execCommand/#the-selectall-command">
+<!-- Blink FrameSelection::SelectAll and WebKit FrameSelection::selectAll
+     dispatch a bubbling, cancelable selectstart at the select-start target
+     (the body, or the editing host the selection is in) and leave the
+     selection alone when it is cancelled; Firefox fires it too. -->
+<script src="/resources/testharness.js"></script>
+<script src="/resources/testharnessreport.js"></script>
+<body>
+<p id="text">some text</p>
+<div id="host" contenteditable>editable <b>text</b></div>
+<script>
+function record(t) {
+  const seen = [];
+  const listener = e => seen.push({ target: e.target, bubbles: e.bubbles, cancelable: e.cancelable, trusted: e.isTrusted, ranges: getSelection().rangeCount });
+  document.addEventListener("selectstart", listener);
+  t.add_cleanup(() => document.removeEventListener("selectstart", listener));
+  return seen;
+}
+
+test(t => {
+  getSelection().removeAllRanges();
+  const seen = record(t);
+  assert_true(document.execCommand("selectAll"));
+  assert_equals(seen.length, 1, "one selectstart");
+  assert_equals(seen[0].target, document.body);
+  assert_true(seen[0].bubbles, "bubbles");
+  assert_true(seen[0].cancelable, "cancelable");
+  assert_true(seen[0].trusted, "trusted");
+  assert_equals(seen[0].ranges, 0, "fired before the selection changed");
+  // What it selects outside an editing host is select_all.zig's (a scoped
+  // ruling: Chrome and Safari leave it collapsed there); one range either way.
+  assert_equals(getSelection().rangeCount, 1);
+}, "with no selection: selectstart at the body, then the selection");
+
+test(t => {
+  getSelection().removeAllRanges();
+  const cancel = e => e.preventDefault();
+  document.addEventListener("selectstart", cancel);
+  t.add_cleanup(() => document.removeEventListener("selectstart", cancel));
+  document.execCommand("selectAll");
+  assert_equals(getSelection().rangeCount, 0, "a cancelled selectstart leaves the selection alone");
+}, "a cancelled selectstart cancels the selection");
+
+test(t => {
+  const host = document.getElementById("host");
+  host.focus();
+  getSelection().collapse(host.firstChild, 2);
+  const seen = record(t);
+  document.execCommand("selectAll");
+  assert_equals(seen.length, 1, "one selectstart");
+  assert_equals(seen[0].target, host, "at the editing host");
+  assert_equals(getSelection().toString(), "editable text");
+}, "in an editing host: selectstart at the host");
+</script>
+</body>

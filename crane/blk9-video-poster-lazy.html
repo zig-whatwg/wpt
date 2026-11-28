@@ -1,0 +1,75 @@
+<!DOCTYPE html>
+<meta charset="utf-8">
+<title>Crane: a loading=lazy video's poster waits for its lazy load resumption steps</title>
+<link rel="help" href="https://html.spec.whatwg.org/multipage/media.html#poster-lazy-load-resumption-steps">
+<!-- HTML 4.8.9 "determine the poster frame" step 6: with the will lazy load
+     element steps true, the rest of the algorithm from "Fetch" becomes the
+     video's poster lazy load resumption steps, run by the lazy load
+     intersection observer (2.5.7 step 8). Chrome ships it (HTMLVideoElement
+     OnLazyLoadResumed); video-loading-lazy-poster-when-visible.html. -->
+<script src="/resources/testharness.js"></script>
+<script src="/resources/testharnessreport.js"></script>
+<body>
+<style>.hidden { display: none; }</style>
+<script>
+let serial = 0;
+function posterURL() { return new URL(`/images/green.png?blk9-poster=${++serial}`, location.href).href; }
+const fetched = url => performance.getEntriesByName(url).length > 0;
+// Two rendering opportunities (the observer is checked at "update the
+// rendering"), then time for the fetch.
+const tick = () => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => step_timeout(resolve, 300))));
+
+promise_test(async t => {
+  const video = document.createElement("video");
+  t.add_cleanup(() => video.remove());
+  const url = posterURL();
+  video.poster = url;
+  await tick();
+  assert_true(fetched(url), "an eager video fetches its poster at once, even disconnected");
+}, "an eager video's poster is fetched");
+
+promise_test(async t => {
+  const video = document.createElement("video");
+  t.add_cleanup(() => video.remove());
+  video.loading = "lazy";
+  const url = posterURL();
+  video.poster = url;
+  await tick();
+  assert_false(fetched(url), "deferred while disconnected");
+  document.body.appendChild(video);
+  await tick();
+  assert_true(fetched(url), "connected and rendered, it intersects: the poster is fetched");
+}, "a lazy video's poster waits until the video is rendered");
+
+promise_test(async t => {
+  const video = document.createElement("video");
+  t.add_cleanup(() => video.remove());
+  video.loading = "lazy";
+  video.className = "hidden";
+  document.body.appendChild(video);
+  const url = posterURL();
+  video.poster = url;
+  await tick();
+  assert_false(fetched(url), "display:none never intersects");
+  video.className = "";
+  await tick();
+  assert_true(fetched(url), "shown, the poster is fetched");
+}, "a hidden lazy video's poster waits until it is shown");
+
+promise_test(async t => {
+  const video = document.createElement("video");
+  t.add_cleanup(() => video.remove());
+  video.loading = "lazy";
+  video.className = "hidden";
+  document.body.appendChild(video);
+  const first = posterURL();
+  video.poster = first;
+  const second = posterURL();
+  video.poster = second;
+  video.className = "";
+  await tick();
+  assert_false(fetched(first), "a replaced poster's deferred fetch is aborted");
+  assert_true(fetched(second));
+}, "a poster changed while deferred fetches only the new one");
+</script>
+</body>

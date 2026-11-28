@@ -1,0 +1,105 @@
+<!DOCTYPE html>
+<meta charset="utf-8">
+<title>Crane: window.find() searches the rendered text and selects the match</title>
+<!-- No spec defines window.find(); all three browsers ship it with one
+     signature (Blink window.idl, Gecko Window.webidl, WebKit DOMWindow.idl):
+     find(string, caseSensitive, backwards, wrap, wholeWord, searchInFrames,
+     showDialog). Golden rule 2 (no spec): what they do - Blink's
+     LocalDOMWindow::find -> Editor::FindString / FindRangeOfString. -->
+<script src="/resources/testharness.js"></script>
+<script src="/resources/testharnessreport.js"></script>
+<body>
+<div id="area">
+  <p id="p1">Alpha beta gamma</p>
+  <p id="p2">alpha   <b>BE</b>ta delta</p>
+  <p id="hidden" style="display:none">hiddenword</p>
+  <p id="invisible" style="visibility:hidden">invisibleword</p>
+  <p id="p3">soft&shy;hyphen and <span>split</span>word</p>
+  <script>/* scriptword */</script>
+  <p id="p4">cat concatenate</p>
+</div>
+<div id="log"></div>
+<script>
+const sel = getSelection();
+function at(node) { return node.nodeType === Node.TEXT_NODE ? node : node.firstChild; }
+
+test(() => {
+  assert_equals(typeof window.find, "function");
+  assert_equals(window.find.length, 0, "every argument is optional");
+  sel.removeAllRanges();
+  assert_false(window.find(), "an empty string finds nothing");
+  assert_false(window.find(""), "an empty string finds nothing");
+  assert_equals(sel.rangeCount, 0);
+}, "find() exists and an empty string finds nothing");
+
+test(() => {
+  sel.removeAllRanges();
+  assert_true(window.find("alpha"));
+  assert_equals(sel.toString(), "Alpha", "case-insensitive by default");
+  assert_equals(sel.anchorNode, p1.firstChild);
+  assert_equals(sel.anchorOffset, 0);
+  assert_equals(sel.focusOffset, 5);
+  assert_true(window.find("alpha"), "the next match, after the selection");
+  assert_equals(sel.anchorNode, p2.firstChild);
+  assert_false(window.find("alpha"), "no third match without wrap");
+  assert_equals(sel.anchorNode, p2.firstChild, "a failed find leaves the selection");
+  assert_true(window.find("alpha", false, false, true), "wrap goes back to the start");
+  assert_equals(sel.anchorNode, p1.firstChild);
+}, "forward search from the selection, and wrap");
+
+test(() => {
+  sel.removeAllRanges();
+  assert_true(window.find("ALPHA", false));
+  assert_false(window.find("ALPHA", true, false, true), "case-sensitive: no ALPHA");
+  sel.removeAllRanges();
+  assert_true(window.find("alpha", true));
+  assert_equals(sel.anchorNode, p2.firstChild, "case-sensitive skips Alpha");
+}, "caseSensitive");
+
+test(() => {
+  sel.collapse(p4.firstChild, 3);
+  assert_true(window.find("alpha", false, true));
+  assert_equals(sel.anchorNode, p2.firstChild, "backwards: the last match before the selection");
+  assert_true(window.find("alpha", false, true));
+  assert_equals(sel.anchorNode, p1.firstChild);
+  assert_false(window.find("alpha", false, true));
+}, "backwards");
+
+test(() => {
+  sel.removeAllRanges();
+  assert_true(window.find("alpha beta"), "collapsible spaces and inline elements");
+  assert_equals(sel.toString(), "Alpha beta");
+  assert_true(window.find("alpha beta"));
+  assert_equals(sel.anchorNode, p2.firstChild);
+  assert_equals(sel.focusNode, p2.childNodes[2], "the match ends in the text after <b>");
+  assert_equals(sel.focusOffset, 2);
+}, "matches cross inline elements and collapsed white space");
+
+test(() => {
+  sel.removeAllRanges();
+  assert_false(window.find("gammaalpha"), "a block boundary ends the text");
+  assert_false(window.find("gamma alpha"), "a block boundary is not a space");
+  assert_false(window.find("hiddenword"), "display:none is not searched");
+  assert_false(window.find("invisibleword"), "visibility:hidden is not searched");
+  assert_false(window.find("scriptword"), "script contents are not searched");
+}, "what is not searched");
+
+test(() => {
+  sel.removeAllRanges();
+  assert_true(window.find("softhyphen"), "a soft hyphen is ignored");
+  assert_true(window.find("splitword"));
+  assert_equals(sel.anchorNode, p3.querySelector("span").firstChild);
+}, "soft hyphens; a match across an element boundary");
+
+test(() => {
+  sel.removeAllRanges();
+  assert_true(window.find("cat", false, false, false, true));
+  assert_equals(sel.anchorOffset, 0);
+  assert_false(window.find("cat", false, false, false, true), "concatenate is not the whole word cat");
+  sel.removeAllRanges();
+  assert_true(window.find("cat"));
+  assert_true(window.find("cat"), "without wholeWord, concatenate matches");
+  assert_equals(sel.anchorOffset, 7);
+}, "wholeWord");
+</script>
+</body>

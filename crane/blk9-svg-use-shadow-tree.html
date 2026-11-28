@@ -1,0 +1,140 @@
+<!DOCTYPE html>
+<meta charset="utf-8">
+<title>Crane: the SVG use-element shadow tree (SVG 2 5.5.1)</title>
+<link rel="help" href="https://svgwg.org/svg2-draft/struct.html#UseShadowTree">
+<!-- Instances are seen through the error events of cloned <image> elements
+     whose data cannot decode: the clone's onerror attribute is cloned with
+     it, and evt.target there is the instance. Blink SVGUseElement
+     (core/svg/svg_use_element.cc): a closed user-agent shadow root, an
+     allow-listed clone of the referenced subtree, rebuilt when the
+     referenced subtree changes and not when an instance does. -->
+<script src="/resources/testharness.js"></script>
+<script src="/resources/testharnessreport.js"></script>
+<body>
+<script>
+const SVG = "http://www.w3.org/2000/svg";
+const seen = [];
+// Classified when the error fires: an instance is in a shadow root then.
+window.instanceError = image => seen.push({ image, instance: image.getRootNode() instanceof ShadowRoot });
+const BAD = "data:image/png;base64,AAAA";
+
+function svgFixture(t, markup) {
+  const holder = document.createElement("div");
+  holder.innerHTML = `<svg>${markup}</svg>`;
+  document.body.appendChild(holder);
+  t.add_cleanup(() => holder.remove());
+  return holder.firstChild;
+}
+const instances = () => seen.filter(record => record.instance).map(record => record.image);
+// Blink rebuilds a use tree at its next style update: force one.
+const settle = () => new Promise(resolve => step_timeout(resolve, 100)).then(() => {
+  document.documentElement.offsetHeight;
+  return new Promise(resolve => step_timeout(resolve, 100));
+});
+
+promise_test(async t => {
+  seen.length = 0;
+  const svg = svgFixture(t, `<defs><g id="a1"><g class="inner"><image href="${BAD}" onerror="instanceError(evt.target)"/></g></g></defs><use href="#a1"/>`);
+  await settle();
+  const clones = instances();
+  assert_equals(clones.length, 1, "the instance's image fired error");
+  const clone = clones[0];
+  assert_true(clone.getRootNode() instanceof ShadowRoot, "an instance lives in a shadow root");
+  // (Not .mode: Chrome 158's renderer stops on a user-agent shadow root's
+  // mode, which is no ShadowRootMode value there.)
+  const use = svg.querySelector("use");
+  assert_equals(clone.getRootNode().host, use, "hosted by the use element");
+  assert_equals(use.shadowRoot, null, "closed: not reachable from the use element");
+  assert_equals(clone.parentNode.getAttribute("class"), "inner", "the subtree is cloned");
+  assert_equals(clone.parentNode.parentNode.id, "a1", "the instance root is the referenced element's clone");
+}, "the referenced subtree is cloned into a closed shadow root");
+
+promise_test(async t => {
+  seen.length = 0;
+  const svg = svgFixture(t, `<defs><g id="a2"><image href="${BAD}" onerror="instanceError(evt.target)"/></g></defs><use href="#a2"/>`);
+  await settle();
+  const clone = instances()[0];
+  const use = svg.querySelector("use");
+  let target = null;
+  const listener = e => target = e.target;
+  document.addEventListener("crane-probe", listener);
+  t.add_cleanup(() => document.removeEventListener("crane-probe", listener));
+  clone.dispatchEvent(new Event("crane-probe", { bubbles: true, composed: true }));
+  assert_equals(target, use, "retargeted to the use element");
+}, "events from an instance are retargeted to the use element");
+
+promise_test(async t => {
+  seen.length = 0;
+  window.useScriptRan = 0;
+  svgFixture(t, `<defs><g id="a3"><script>window.useScriptRan++<\/script><image href="${BAD}" onerror="instanceError(evt.target)"/></g></defs><use href="#a3"/>`);
+  await settle();
+  assert_equals(instances().length, 1, "the tree was built");
+  assert_equals(window.useScriptRan, 0, "a script in the referenced subtree does not run in the instance");
+  const root = instances()[0].getRootNode();
+  assert_equals(root.querySelectorAll("script").length, 0, "the script element is not instanced");
+}, "scripts are inert: not instanced");
+
+promise_test(async t => {
+  seen.length = 0;
+  const svg = svgFixture(t, `<defs><g id="a4"></g></defs><use href="#a4"/>`);
+  await settle();
+  assert_equals(instances().length, 0);
+  const image = document.createElementNS(SVG, "image");
+  image.setAttribute("href", BAD);
+  image.setAttribute("onerror", "instanceError(evt.target)");
+  svg.querySelector("#a4").appendChild(image);
+  await settle();
+  assert_equals(instances().length, 1, "a child added to the referenced element is instanced");
+}, "a mutation of the referenced subtree rebuilds the instances");
+
+promise_test(async t => {
+  seen.length = 0;
+  svgFixture(t, `<defs><g id="a5"><g><image href="${BAD}" onerror="instanceError(evt.target)"/></g></g></defs><use href="#a5"/>`);
+  await settle();
+  assert_equals(instances().length, 1);
+  const clone = instances()[0];
+  clone.parentNode.setAttribute("fill", "red");
+  clone.parentNode.appendChild(document.createElementNS(SVG, "rect"));
+  await settle();
+  assert_equals(instances().length, 1, "no rebuild: no second error");
+  assert_true(clone.isConnected, "the instance is still in its tree");
+}, "a mutation of an instance does not rebuild");
+
+promise_test(async t => {
+  seen.length = 0;
+  const svg = svgFixture(t, `<defs><g id="b1"><image href="${BAD}" onerror="instanceError(evt.target)"/></g></defs><use href="#nothing-yet"/>`);
+  await settle();
+  assert_equals(instances().length, 0, "nothing to clone");
+  svg.querySelector("#b1").id = "nothing-yet";
+  await settle();
+  assert_equals(instances().length, 1, "an element taking the id is instanced");
+}, "the reference resolves again when an id moves");
+
+promise_test(async t => {
+  seen.length = 0;
+  const svg = svgFixture(t, `<defs><g id="b2"></g><g id="b3"><image href="${BAD}" onerror="instanceError(evt.target)"/></g></defs><use href="#b2"/>`);
+  await settle();
+  assert_equals(instances().length, 0);
+  svg.querySelector("use").setAttribute("href", "#b3");
+  await settle();
+  assert_equals(instances().length, 1, "the new referenced element is instanced");
+}, "an href change rebuilds the tree");
+
+promise_test(async t => {
+  seen.length = 0;
+  svgFixture(t, `<g id="c1"><image href="${BAD}" onerror="instanceError(evt.target)"/><use href="#c1"/></g><use href="#c1"/>`);
+  await settle();
+  // The outer use instances c1 once; the use inside c1 (and its instance)
+  // reference an ancestor: invalid circular references, no tree.
+  assert_equals(instances().length, 1, "one instance, no recursion");
+}, "a circular reference builds nothing");
+
+promise_test(async t => {
+  seen.length = 0;
+  svgFixture(t, `<defs><foreignObject id="d1"><div>html</div></foreignObject><g id="d2"><foreignObject><img></foreignObject><image href="${BAD}" onerror="instanceError(evt.target)"/></g></defs><use href="#d1"/><use href="#d2"/>`);
+  await settle();
+  assert_equals(instances().length, 1, "only the allowed elements of d2");
+  assert_equals(instances()[0].getRootNode().querySelector("foreignObject"), null, "foreignObject is not instanced");
+}, "disallowed elements are not instanced");
+</script>
+</body>

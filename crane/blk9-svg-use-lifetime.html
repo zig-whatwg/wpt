@@ -1,0 +1,114 @@
+<!DOCTYPE html>
+<meta charset="utf-8">
+<title>Crane: a use element's shadow tree across removal, adoption and a removed referenced subtree</title>
+<link rel="help" href="https://svgwg.org/svg2-draft/struct.html#UseShadowTree">
+<!-- The rebuild of a use-element shadow tree is queued (Blink
+     ScheduleShadowTreeRecreation); these cases change the tree while one is
+     queued. The bug-finding run checks them for leaks and freed reads. -->
+<script src="/resources/testharness.js"></script>
+<script src="/resources/testharnessreport.js"></script>
+<body>
+<script>
+const SVG = "http://www.w3.org/2000/svg";
+const BAD = "data:image/png;base64,AAAA";
+const seen = [];
+// Classified when the error fires: an instance is in a shadow root then.
+// (nodeType 11: a shadow root of any realm - an iframe's too.)
+window.lifetimeError = image => seen.push({ image, instance: image.getRootNode().nodeType === Node.DOCUMENT_FRAGMENT_NODE });
+const instances = () => seen.filter(record => record.instance).map(record => record.image);
+const settle = () => new Promise(resolve => step_timeout(resolve, 100)).then(() => {
+  document.documentElement.offsetHeight;
+  return new Promise(resolve => step_timeout(resolve, 100));
+});
+
+function fixture(t, id) {
+  const holder = document.createElement("div");
+  holder.innerHTML = `<svg><defs><g id="${id}"><image href="${BAD}" onerror="lifetimeError(evt.target)"/></g></defs><use href="#${id}"/></svg>`;
+  document.body.appendChild(holder);
+  t.add_cleanup(() => holder.remove());
+  return holder.firstChild;
+}
+
+promise_test(async t => {
+  seen.length = 0;
+  const svg = fixture(t, "l1");
+  const use = svg.querySelector("use");
+  use.remove(); // before its queued rebuild runs
+  await settle();
+  assert_equals(instances().length, 0, "a removed use builds nothing");
+  svg.appendChild(use);
+  await settle();
+  assert_equals(instances().length, 1, "inserted again, it builds");
+}, "a use element removed while its rebuild is queued");
+
+promise_test(async t => {
+  seen.length = 0;
+  const svg = fixture(t, "l2");
+  const use = svg.querySelector("use");
+  const other = document.implementation.createHTMLDocument("");
+  other.adoptNode(use); // into a document with no browsing context
+  await settle();
+  assert_equals(instances().length, 0, "nothing built in either document");
+  assert_equals(use.ownerDocument, other);
+  document.adoptNode(use);
+  svg.appendChild(use);
+  await settle();
+  assert_equals(instances().length, 1, "back in the document, it builds");
+}, "a use element adopted while its rebuild is queued");
+
+promise_test(async t => {
+  seen.length = 0;
+  const svg = fixture(t, "l3");
+  await settle();
+  assert_equals(instances().length, 1);
+  const target = svg.querySelector("#l3");
+  target.appendChild(document.createElementNS(SVG, "rect")); // queues a rebuild
+  target.remove(); // the referenced subtree goes before it runs
+  await settle();
+  assert_false(instances()[0].isConnected, "the reference no longer resolves: the tree is discarded");
+  svg.querySelector("defs").appendChild(target);
+  await settle();
+  assert_equals(instances().length, 2, "the element back under its id is instanced again");
+}, "the referenced subtree removed while a rebuild is queued");
+
+promise_test(async t => {
+  seen.length = 0;
+  const svg = fixture(t, "l4");
+  await settle();
+  assert_equals(instances().length, 1);
+  const holder = svg.parentNode;
+  holder.remove();
+  svg.querySelector("#l4").setAttribute("fill", "blue"); // a disconnected use: no rebuild
+  await settle();
+  assert_equals(instances().length, 1, "no rebuild while disconnected");
+}, "a disconnected use element is not rebuilt");
+
+promise_test(async t => {
+  seen.length = 0;
+  const frame = document.createElement("iframe");
+  frame.srcdoc = "<body></body>";
+  const loaded = new Promise(resolve => frame.onload = resolve);
+  document.body.appendChild(frame);
+  t.add_cleanup(() => frame.remove());
+  await loaded;
+  const doc = frame.contentDocument;
+  // The frame's document never had a use tree before this one moves in.
+  const holder = document.createElement("div");
+  holder.innerHTML = `<svg><defs><g id="l5"><image href="${BAD}" onerror="parent.lifetimeError(evt.target)"/></g></defs><use href="#l5"/></svg>`;
+  doc.body.appendChild(holder);
+  assert_equals(holder.ownerDocument, doc, "adopted");
+  await settle();
+  doc.documentElement.offsetHeight;
+  await settle();
+  assert_equals(instances().length, 1, "built in the new document");
+  const image = doc.createElementNS(SVG, "image");
+  image.setAttribute("href", BAD);
+  image.setAttribute("onerror", "parent.lifetimeError(evt.target)");
+  doc.getElementById("l5").appendChild(image);
+  await settle();
+  doc.documentElement.offsetHeight;
+  await settle();
+  assert_equals(instances().length, 3, "a mutation in the new document rebuilds: two more instances");
+}, "a use element adopted into a document that never had a use tree keeps following its referenced subtree");
+</script>
+</body>
