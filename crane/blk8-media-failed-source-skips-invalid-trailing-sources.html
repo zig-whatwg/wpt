@@ -1,0 +1,71 @@
+<!doctype html>
+<meta charset=utf-8>
+<title>After a fetched source fails, src-less or unusable trailing sources get no error event (Chrome and Safari)</title>
+<link rel="help" href="https://html.spec.whatwg.org/multipage/media.html#concept-media-load-algorithm">
+<script src="/resources/testharness.js"></script>
+<script src="/resources/testharnessreport.js"></script>
+<body>
+<script>
+// Golden rule 2 (user ruling 2026-11-28, lane blk8): Blink's
+// HTMLMediaElement::MediaLoadingFailed and WebKit's
+// HTMLMediaElement::mediaLoadingFailed ask HavePotentialSourceChild() - is
+// any later <source> usable (non-empty src that parses, matching media, a
+// type it can play)? - and with none go straight to waiting, firing no error
+// at the sources they skip. The HTML text fires error at every candidate;
+// Firefox does. Chrome 157 and Safari 27.2 fail
+// resource-selection-pointer-control.html at "error events on c".
+const broken = '/html/semantics/embedded-content/media-elements/loading-the-media-resource/resources/delayed-broken-video.py';
+
+function mediaWith(t, sources) {
+  const video = document.createElement('video');
+  const counts = {};
+  for (const [name, attributes] of sources) {
+    const source = document.createElement('source');
+    for (const [key, value] of Object.entries(attributes)) source.setAttribute(key, value);
+    counts[name] = 0;
+    source.onerror = () => counts[name]++;
+    video.appendChild(source);
+  }
+  document.body.appendChild(video);
+  t.add_cleanup(() => video.remove());
+  return { video, counts };
+}
+
+const settle = t => new Promise(resolve => t.step_timeout(resolve, 500));
+const errorOn = (video, index) => new Promise(resolve => video.children[index].addEventListener('error', resolve, { once: true }));
+
+promise_test(async t => {
+  const { video, counts } = mediaWith(t, [['a', {}], ['b', { src: broken }], ['c', {}]]);
+  await errorOn(video, 1);
+  await settle(t);
+  assert_equals(counts.a, 1, 'a, a candidate before the fetched one, gets its error');
+  assert_equals(counts.b, 1, 'b, the fetched candidate, gets its error');
+  assert_equals(counts.c, 0, 'c, src-less after the failure, is skipped');
+  assert_equals(video.networkState, HTMLMediaElement.NETWORK_NO_SOURCE);
+}, 'a src-less source after a failed fetch gets no error event');
+
+promise_test(async t => {
+  const { video, counts } = mediaWith(t, [['b', { src: broken }], ['c', {}], ['d', { src: broken + '?second' }]]);
+  await errorOn(video, 2);
+  await settle(t);
+  assert_equals(counts.b, 1, 'b');
+  assert_equals(counts.c, 1, 'c is a candidate again: d after it is usable');
+  assert_equals(counts.d, 1, 'd');
+}, 'a usable source later in the list keeps the search going, src-less ones included');
+
+promise_test(async t => {
+  const { video, counts } = mediaWith(t, [['b', { src: broken }], ['c', { src: broken + '?media', media: 'not all' }]]);
+  await errorOn(video, 0);
+  await settle(t);
+  assert_equals(counts.b, 1, 'b');
+  assert_equals(counts.c, 0, 'c, whose media does not match, is skipped');
+}, 'a source whose media does not match is not a potential source');
+
+promise_test(async t => {
+  const { video, counts } = mediaWith(t, [['b', { src: broken }], ['c', { src: broken + '?type', type: 'video/x-blk8-unplayable' }]]);
+  await errorOn(video, 0);
+  await settle(t);
+  assert_equals(counts.b, 1, 'b');
+  assert_equals(counts.c, 0, 'c, of a type that cannot play, is skipped');
+}, 'a source of a type the element cannot play is not a potential source');
+</script>

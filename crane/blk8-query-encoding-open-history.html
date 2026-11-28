@@ -1,0 +1,64 @@
+<!doctype html>
+<meta charset=windows-1252>
+<title>window.open() and history.pushState()/replaceState() encode the query with the document's encoding</title>
+<link rel="help" href="https://html.spec.whatwg.org/multipage/nav-history-apis.html#window-open-steps">
+<link rel="help" href="https://html.spec.whatwg.org/multipage/nav-history-apis.html#shared-history-push/replace-state-steps">
+<link rel="help" href="https://html.spec.whatwg.org/multipage/urls-and-fetching.html#encoding-parsing-a-url">
+<script src="/resources/testharness.js"></script>
+<script src="/resources/testharnessreport.js"></script>
+<body>
+<script>
+// This document is windows-1252: U+00E5 encodes as %E5 there and as %C3%A5 in
+// UTF-8. The frames' documents are served with an explicit charset.
+const blank = '/html/infrastructure/urls/resolving-urls/query-encoding/resources/blank.py?encoding=';
+
+function frameWith(t, encoding, name) {
+  const frame = document.createElement('iframe');
+  if (name) frame.name = name;
+  t.add_cleanup(() => frame.remove());
+  const loaded = new Promise(resolve => frame.onload = resolve);
+  frame.src = blank + encoding;
+  document.body.appendChild(frame);
+  return loaded.then(() => frame);
+}
+
+promise_test(async t => {
+  assert_equals(document.characterSet, 'windows-1252');
+  const frame = await frameWith(t, 'utf-8', 'blk8_open_target');
+  const navigated = new Promise(resolve => frame.onload = resolve);
+  // Window open steps 3-4: encoding-parse url relative to sourceDocument, the
+  // entry global's associated Document - this windows-1252 one.
+  window.open('/common/blank.html?q=\u00E5', 'blk8_open_target');
+  await navigated;
+  assert_equals(frame.contentWindow.location.search, '?q=%E5');
+}, 'window.open() encodes the query with the entry document\'s encoding');
+
+promise_test(async t => {
+  const frame = await frameWith(t, 'utf-8', 'blk8_open_target_2');
+  const navigated = new Promise(resolve => frame.onload = resolve);
+  // The receiver's document is UTF-8; the entry document (this one) decides.
+  frame.contentWindow.open('/common/blank.html?q=\u00E5', 'blk8_open_target_2');
+  await navigated;
+  assert_equals(frame.contentWindow.location.search, '?q=%E5');
+}, 'window.open() on another window uses the entry document\'s encoding, not the receiver\'s');
+
+for (const method of ['pushState', 'replaceState']) {
+  promise_test(async t => {
+    const frame = await frameWith(t, 'windows-1252');
+    assert_equals(frame.contentDocument.characterSet, 'windows-1252');
+    // Shared history push/replace state steps step 5: encoding-parse url
+    // relative to the relevant settings object of history.
+    frame.contentWindow.history[method](null, '', '?q=\u00E5');
+    assert_equals(frame.contentWindow.location.search, '?q=%E5');
+  }, `history.${method}() encodes the query with its document's encoding (windows-1252)`);
+
+  promise_test(async t => {
+    const frame = await frameWith(t, 'utf-8');
+    assert_equals(frame.contentDocument.characterSet, 'UTF-8');
+    // The History's own document is UTF-8; the caller (this windows-1252
+    // document) is not the relevant settings object.
+    frame.contentWindow.history[method](null, '', '?q=\u00E5');
+    assert_equals(frame.contentWindow.location.search, '?q=%C3%A5');
+  }, `history.${method}() uses its own document's encoding, not the caller's (UTF-8)`);
+}
+</script>

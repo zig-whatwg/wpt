@@ -1,0 +1,74 @@
+<!doctype html>
+<meta charset=utf-8>
+<title>border-image-source, list-style-image, cursor and SVG feImage href images are fetched</title>
+<link rel="help" href="https://drafts.csswg.org/css-values-4/#fetch-a-style-resource">
+<link rel="help" href="https://drafts.fxtf.org/filter-effects-1/#feImageElement">
+<script src="/resources/testharness.js"></script>
+<script src="/resources/testharnessreport.js"></script>
+<script src="/common/utils.js"></script>
+<body>
+<script>
+// The stash records the request: put stores the query, take returns it once.
+const stash = '/html/infrastructure/urls/resolving-urls/query-encoding/resources/stash.py';
+
+async function fetched(t, uuid) {
+  const deadline = performance.now() + 5000;
+  while (performance.now() < deadline) {
+    const response = await fetch(`${stash}?action=take&id=${uuid}`);
+    const text = await response.text();
+    if (text !== '') return text;
+    await new Promise(resolve => t.step_timeout(resolve, 100));
+  }
+  return null;
+}
+
+function styleTest(declarations, description) {
+  promise_test(async t => {
+    const uuid = token();
+    const id = 'blk8_' + uuid;
+    const style = document.createElement('style');
+    style.textContent = `#${id} { ${declarations.replace('<url>', `url(${stash}?q=hit&action=put&id=${uuid})`)} }`;
+    const div = document.createElement('div');
+    div.id = id;
+    div.textContent = 'x';
+    document.head.appendChild(style);
+    document.body.appendChild(div);
+    t.add_cleanup(() => { style.remove(); div.remove(); });
+    assert_equals(await fetched(t, uuid), 'hit');
+  }, description);
+}
+
+// CSS Values 4 "fetch a style resource": each <image> a used value names.
+styleTest('border-image-source: <url>', 'border-image-source image is fetched');
+styleTest('display: list-item; list-style-image: <url>', 'list-style-image of a list item is fetched');
+styleTest('cursor: <url>, pointer', 'cursor image is fetched');
+
+promise_test(async t => {
+  const uuid = token();
+  const ns = 'http://www.w3.org/2000/svg';
+  const svg = document.createElementNS(ns, 'svg');
+  const filter = document.createElementNS(ns, 'filter');
+  filter.id = 'blk8_filter_' + uuid;
+  const feImage = document.createElementNS(ns, 'feImage');
+  feImage.setAttribute('href', `${stash}?q=hit&action=put&id=${uuid}#foo`);
+  filter.appendChild(feImage);
+  svg.appendChild(filter);
+  document.body.appendChild(svg);
+  t.add_cleanup(() => svg.remove());
+  assert_equals(await fetched(t, uuid), 'hit');
+}, 'SVG feImage href naming another document is fetched on insertion');
+
+promise_test(async t => {
+  const uuid = token();
+  const ns = 'http://www.w3.org/2000/svg';
+  const svg = document.createElementNS(ns, 'svg');
+  const filter = document.createElementNS(ns, 'filter');
+  const feImage = document.createElementNS(ns, 'feImage');
+  filter.appendChild(feImage);
+  svg.appendChild(filter);
+  document.body.appendChild(svg);
+  t.add_cleanup(() => svg.remove());
+  feImage.setAttribute('href', `${stash}?q=hit&action=put&id=${uuid}`);
+  assert_equals(await fetched(t, uuid), 'hit');
+}, 'SVG feImage href set while connected is fetched');
+</script>
