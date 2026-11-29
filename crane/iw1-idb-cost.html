@@ -7,6 +7,11 @@
 <script src="/IndexedDB/resources/support-promises.js"></script>
 <script>
 'use strict';
+const msgs = new Map();
+// A measured number goes in the subtest's message, never its name: docs/lessons/testing-a-measured-number-in-a-subtest-name-makes-the-test-unverifiable.md
+add_result_callback(t => {
+  if (msgs.has(t.name)) t.message = (t.message ? t.message + '; ' : '') + msgs.get(t.name);
+});
 promise_test(async t => {
   const db = await createDatabase(t, db => db.createObjectStore('records'));
   t.add_cleanup(() => db.close());
@@ -27,7 +32,8 @@ promise_test(async t => {
   await completed;
   const elapsed = performance.now() - start;
   assert_equals(read, 10000);
+  msgs.set('IndexedDB put/get: 10000 pairs', elapsed.toFixed(3) + ' ms');
   test(() => assert_greater_than_equal(elapsed, 0),
-       'IndexedDB put/get: ' + elapsed.toFixed(3) + ' ms for 10000 pairs');
+       'IndexedDB put/get: 10000 pairs');
 }, 'All 10000 put/get pairs complete in one transaction');
 </script>

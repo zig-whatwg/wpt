@@ -2517,6 +2517,11 @@ new MutationObserver(records => { psRecords.n += records.length; })
 <section class="sample"><p>A &amp; B <b>bold</b></p><ul><li>one<li>two</ul></section>
 <script>
 const psElapsed = performance.now() - psStart;
+const psName = 'Live parser with an observer: 2500 sections';
+// A measured number goes in the subtest's message, never its name: docs/lessons/testing-a-measured-number-in-a-subtest-name-makes-the-test-unverifiable.md
+add_result_callback(t => {
+  if (t.name === psName) t.message = (t.message ? t.message + '; ' : '') + psElapsed.toFixed(3) + ' ms';
+});
 // The observer's records are checked after a task turn: the parser's
 // microtask checkpoint before this script's end tag (HTML "an end tag whose
 // tag name is script") is missing on main, so they may not have been
@@ -2527,5 +2532,5 @@ promise_test(async t => {
   assert_equals(document.querySelectorAll('section').length, 2500);
   assert_equals(document.querySelectorAll('li').length, 5000);
   assert_greater_than(psRecords.n, 10000, 'the observer saw the parse');
-}, 'Live parser with an observer: ' + psElapsed.toFixed(3) + ' ms for 2500 sections');
+}, psName);
 </script>

@@ -60,6 +60,12 @@ function totalCodepoints(rs) {
 
 const TOTAL = totalCodepoints(rangesHan);
 
+const msgs = new Map();
+// A measured number goes in the subtest's message, never its name: docs/lessons/testing-a-measured-number-in-a-subtest-name-makes-the-test-unverifiable.md
+add_result_callback(t => {
+  if (msgs.has(t.name)) t.message = (t.message ? t.message + "; " : "") + msgs.get(t.name);
+});
+
 // Per-op microseconds, and what the full 27,985-iteration loop would cost at
 // that rate. The projection is the number to compare against 183s.
 function bench(label, fn) {
@@ -69,9 +75,10 @@ function bench(label, fn) {
   const elapsed = Date.now() - t0;
   const us = (elapsed * 1000) / SAMPLE;
   const projected = (us * TOTAL) / 1e6;
+  msgs.set(label + " over " + TOTAL, us.toFixed(1) + " us/op, " + projected.toFixed(1) + "s over " + TOTAL);
   test(function () {
     assert_true(sink === sink, "sink is well-defined");
-  }, label + " => " + us.toFixed(1) + " us/op, " + projected.toFixed(1) + "s over " + TOTAL);
+  }, label + " over " + TOTAL);
   return us;
 }
 
@@ -125,10 +132,11 @@ for (let i = 0; i < SAMPLE; i++) {
   t.done();
 }
 const asyncUs = ((Date.now() - t0) * 1000) / SAMPLE;
+msgs.set("async_test create+done over 21,269", asyncUs.toFixed(1) + " us, " +
+   ((asyncUs * 21269) / 1e6).toFixed(1) + "s over 21,269");
 test(function () {
   assert_true(asyncUs >= 0);
-}, "async_test create+done => " + asyncUs.toFixed(1) + " us, " +
-   ((asyncUs * 21269) / 1e6).toFixed(1) + "s over 21,269");
+}, "async_test create+done over 21,269");
 </script>
 </body>
 </html>

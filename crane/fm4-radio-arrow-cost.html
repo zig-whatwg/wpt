@@ -29,6 +29,11 @@
 <script src="/resources/testdriver-actions.js"></script>
 <body>
 <script>
+const msgs = new Map();
+// A measured number goes in the subtest's message, never its name: docs/lessons/testing-a-measured-number-in-a-subtest-name-makes-the-test-unverifiable.md
+add_result_callback(t => {
+  if (msgs.has(t.name)) t.message = (t.message ? t.message + '; ' : '') + msgs.get(t.name);
+});
 promise_test(async () => {
   const part = Number(new URLSearchParams(location.search).get('part') ?? '0');
   assert_true(Number.isInteger(part) && part >= 0 && part < 20);
@@ -59,8 +64,9 @@ promise_test(async () => {
     for (const radio of radios.slice(1)) assert_false(radio.checked);
   }
   const elapsed = performance.now() - started;
+  msgs.set(`500 radio arrows, part ${part}, 200 groups of 10`, `${elapsed.toFixed(3)} ms`);
   test(() => assert_equals(form.elements.length, 2000),
-       `500 radio arrows, part ${part}, 200 groups of 10: ${elapsed.toFixed(3)} ms`);
+       `500 radio arrows, part ${part}, 200 groups of 10`);
   // Exercise sequential eligibility as well as the arrow walk. BASE and TIP
   // visit different radios, so compare the same number of trusted Tab keys.
   if (part === 0) {
@@ -71,8 +77,9 @@ promise_test(async () => {
     const tabStarted = performance.now();
     await tabs.send();
     const tabElapsed = performance.now() - tabStarted;
+    msgs.set('20 radio Tab presses, 200 groups of 10', `${tabElapsed.toFixed(3)} ms`);
     test(() => assert_equals(document.activeElement.type, 'radio'),
-         `20 radio Tab presses, 200 groups of 10: ${tabElapsed.toFixed(3)} ms`);
+         '20 radio Tab presses, 200 groups of 10');
   }
 }, 'arrow navigation visits ten groups and wraps after fifty presses in each');
 </script>

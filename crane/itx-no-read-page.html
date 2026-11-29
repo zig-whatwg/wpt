@@ -17,8 +17,13 @@ for (let i = 0; i < 10000; ++i) {
   span.classList.toggle('first');
 }
 const elapsed = performance.now() - started;
+const costName = 'No innerText: 10000 class toggles and appends';
+// A measured number goes in the subtest's message, never its name: docs/lessons/testing-a-measured-number-in-a-subtest-name-makes-the-test-unverifiable.md
+add_result_callback(t => {
+  if (t.name === costName) t.message = (t.message ? t.message + '; ' : '') + elapsed.toFixed(3) + ' ms';
+});
 test(() => {
   assert_equals(root.childNodes.length, 10000);
   assert_equals(root.firstChild.className, 'second');
-}, 'No innerText: ' + elapsed.toFixed(3) + ' ms for 10000 class toggles and appends');
+}, costName);
 </script>

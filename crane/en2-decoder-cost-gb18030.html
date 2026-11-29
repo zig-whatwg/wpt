@@ -14,7 +14,12 @@ const start = performance.now();
 let actual;
 for (let round = 0; round < 16; round++) actual = decoder.decode(input);
 const elapsed = performance.now() - start;
+const costName = 'TextDecoder gb18030: 16 x ' + input.length + ' bytes';
+// A measured number goes in the subtest's message, never its name: docs/lessons/testing-a-measured-number-in-a-subtest-name-makes-the-test-unverifiable.md
+add_result_callback(t => {
+  if (t.name === costName) t.message = (t.message ? t.message + '; ' : '') + elapsed.toFixed(3) + ' ms';
+});
 test(() => {
   assert_equals(actual, '水A'.repeat(input.length / pattern.length));
-}, 'TextDecoder gb18030: ' + elapsed.toFixed(3) + ' ms, 16 x ' + input.length + ' bytes');
+}, costName);
 </script>

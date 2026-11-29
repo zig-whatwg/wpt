@@ -22,7 +22,7 @@
 //   one-root+gc - one-root with TestUtils.gc() between rounds, outside the
 //                 timed walk (no collection's cost lands in it)
 //
-// The numbers are in the subtest names; every subtest passes.
+// The numbers are in the subtest messages; every subtest passes.
 const rounds = 10;
 const section = '<section><p><b>x</b><i>y</i></p><ul><li>1</li><li>2</li><li>3</li></ul></section>';
 const host = document.getElementById('dt-host');
@@ -62,10 +62,20 @@ function measure(shape, gcBetween) {
   return { timed, untimed, max, over5, count };
 }
 
-function name(label, r) {
-  return label + ': timed ' + r.timed.toFixed(1) + ' ms, max pause ' + r.max.toFixed(2) +
-    ' ms, pauses > 5 ms ' + r.over5 + ', untimed ' + r.untimed.toFixed(1) + ' ms (' + rounds + ' rounds)';
+function name(label) {
+  return label + ' (' + rounds + ' rounds)';
 }
+
+function message(r) {
+  return 'timed ' + r.timed.toFixed(1) + ' ms, max pause ' + r.max.toFixed(2) +
+    ' ms, pauses > 5 ms ' + r.over5 + ', untimed ' + r.untimed.toFixed(1) + ' ms';
+}
+
+const msgs = new Map();
+// A measured number goes in the subtest's message, never its name: docs/lessons/testing-a-measured-number-in-a-subtest-name-makes-the-test-unverifiable.md
+add_result_callback(t => {
+  if (msgs.has(t.name)) t.message = (t.message ? t.message + '; ' : '') + msgs.get(t.name);
+});
 
 const shapes = [['one-root', false, 769 * 8 + 1], ['many-roots', false, 769 * 8], ['one-root+gc', true, 769 * 8 + 1]];
 async_test(t => {
@@ -73,7 +83,8 @@ async_test(t => {
   function next() {
     const [label, gc, expected] = shapes[k++];
     const r = measure(label === 'many-roots' ? 'many-roots' : 'one-root', gc);
-    test(() => { assert_equals(r.count, expected); }, name(label, r));
+    msgs.set(name(label), message(r));
+    test(() => { assert_equals(r.count, expected); }, name(label));
     if (k < shapes.length) setTimeout(t.step_func(next), 0);
     else t.done();
   }

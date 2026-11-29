@@ -7,22 +7,30 @@
 <script>
 'use strict';
 const iterations = 100000;
+const msgs = new Map();
+// A measured number goes in the subtest's message, never its name: docs/lessons/testing-a-measured-number-in-a-subtest-name-makes-the-test-unverifiable.md
+add_result_callback(t => {
+  if (msgs.has(t.name)) t.message = (t.message ? t.message + '; ' : '') + msgs.get(t.name);
+});
 
 let start = performance.now();
 for (let i = 0; i < iterations; ++i) console.log('iw1 log', i);
 let elapsed = performance.now() - start;
+msgs.set('Console log: 100000 calls', elapsed.toFixed(3) + ' ms');
 test(() => assert_greater_than_equal(elapsed, 0),
-     'Console log: ' + elapsed.toFixed(3) + ' ms for 100000 calls');
+     'Console log: 100000 calls');
 
 start = performance.now();
 for (let i = 0; i < iterations; ++i) console.count('iw1 counter');
 elapsed = performance.now() - start;
+msgs.set('Console count: 100000 calls', elapsed.toFixed(3) + ' ms');
 test(() => assert_greater_than_equal(elapsed, 0),
-     'Console count: ' + elapsed.toFixed(3) + ' ms for 100000 calls');
+     'Console count: 100000 calls');
 
 start = performance.now();
 for (let i = 0; i < iterations; ++i) console.time('iw1 timer ' + i);
 elapsed = performance.now() - start;
+msgs.set('Console time: 100000 calls', elapsed.toFixed(3) + ' ms');
 test(() => assert_greater_than_equal(elapsed, 0),
-     'Console time: ' + elapsed.toFixed(3) + ' ms for 100000 calls');
+     'Console time: 100000 calls');
 </script>

@@ -17,6 +17,11 @@
 // BASE vs TIP). ED3_TYPE_HOST_MS: 200 characters typed into an editing
 // host - beforeinput, insertText, input per key (TIP only: BASE types
 // nothing).
+const msgs = new Map();
+// A measured number goes in the subtest's message, never its name: docs/lessons/testing-a-measured-number-in-a-subtest-name-makes-the-test-unverifiable.md
+add_result_callback(t => {
+  if (msgs.has(t.name)) t.message = (t.message ? t.message + '; ' : '') + msgs.get(t.name);
+});
 promise_test(async () => {
   const plain = document.getElementById('plain');
   let keydowns = 0;
@@ -27,10 +32,11 @@ promise_test(async () => {
   const started = performance.now();
   await actions.send();
   const elapsed = performance.now() - started;
+  msgs.set('ED3_KEYDOWN_PLAIN_MS', `ED3_KEYDOWN_PLAIN_MS=${elapsed.toFixed(3)}`);
   test(() => {
     assert_equals(keydowns, 500);
     assert_equals(plain.textContent, 'plain');
-  }, `ED3_KEYDOWN_PLAIN_MS=${elapsed.toFixed(3)}`);
+  }, 'ED3_KEYDOWN_PLAIN_MS');
 }, '500 key presses on a focused element that is not editable');
 
 promise_test(async () => {
@@ -42,8 +48,9 @@ promise_test(async () => {
   const started = performance.now();
   await actions.send();
   const elapsed = performance.now() - started;
+  msgs.set(`ED3_TYPE_HOST_MS chars=${host.textContent.length}`, `ED3_TYPE_HOST_MS=${elapsed.toFixed(3)}`);
   test(() => {
     assert_true(host.textContent.length === 0 || host.textContent.length === 200);
-  }, `ED3_TYPE_HOST_MS=${elapsed.toFixed(3)} chars=${host.textContent.length}`);
+  }, `ED3_TYPE_HOST_MS chars=${host.textContent.length}`);
 }, '200 characters typed into an editing host');
 </script>

@@ -11,8 +11,13 @@
 "use strict";
 // Every insert and remove runs the live-range steps over each of the
 // document's live ranges (insert step 5, remove steps 4-7). Identical inputs
-// before and after; the times are in the result names, so the journal's
+// before and after; the times are in the result messages, so the journal's
 // subtest stream keeps them.
+const msgs = new Map();
+// A measured number goes in the subtest's message, never its name: docs/lessons/testing-a-measured-number-in-a-subtest-name-makes-the-test-unverifiable.md
+add_result_callback(t => {
+  if (msgs.has(t.name)) t.message = (t.message ? t.message + "; " : "") + msgs.get(t.name);
+});
 function churn(label, onParent) {
   const parent = document.createElement("div");
   const elsewhere = document.createElement("div");
@@ -42,6 +47,7 @@ function churn(label, onParent) {
     for (const element of elements) element.remove();
   }
   const elapsed = performance.now() - start;
+  msgs.set(label + ": 10000 insertions and removals", elapsed.toFixed(3) + " ms");
   test(() => {
     assert_equals(parent.childNodes.length, 100);
     ranges.forEach((range, i) => {
@@ -50,7 +56,7 @@ function churn(label, onParent) {
       assert_equals(range.endContainer, container, "end container " + i);
       assert_equals(range.endOffset, i + 1, "end offset " + i);
     });
-  }, label + ": 10000 insertions and removals: " + elapsed.toFixed(3) + " ms");
+  }, label + ": 10000 insertions and removals");
   // Mid-churn the boundaries moved with the children.
   test(() => {
     parent.insertBefore(elements[0], parent.firstChild);

@@ -34,17 +34,24 @@ for (let b = 0; b < BLOCKS; b++) {
 }
 
 // Reported after the fact so the reporting itself is not inside any block.
+const msgs = new Map();
+// A measured number goes in the subtest's message, never its name: docs/lessons/testing-a-measured-number-in-a-subtest-name-makes-the-test-unverifiable.md
+add_result_callback(t => {
+  if (msgs.has(t.name)) t.message = (t.message ? t.message + "; " : "") + msgs.get(t.name);
+});
 for (let b = 0; b < BLOCKS; b++) {
   const before = b * BLOCK;
+  msgs.set("RESULT after " + before + " subtests", timings[b].toFixed(0) + " us/subtest");
   test(function () {
     assert_true(timings[b] >= 0);
-  }, "RESULT after " + before + " subtests => " + timings[b].toFixed(0) + " us/subtest");
+  }, "RESULT after " + before + " subtests");
 }
 
 const growth = timings[BLOCKS - 1] / Math.max(timings[0], 0.001);
+msgs.set("RESULT last block / first block", growth.toFixed(1) + "x");
 test(function () {
   assert_true(growth >= 0);
-}, "RESULT last block / first block => " + growth.toFixed(1) + "x");
+}, "RESULT last block / first block");
 </script>
 </body>
 </html>

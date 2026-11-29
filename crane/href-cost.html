@@ -29,9 +29,13 @@ for (let i = 0; i < N; i++) {
   a.href = "https://example.com/?x" + i;
 }
 const us = ((Date.now() - t0) * 1000) / N;
+// A measured number goes in the subtest's message, never its name: docs/lessons/testing-a-measured-number-in-a-subtest-name-makes-the-test-unverifiable.md
+add_result_callback(t => {
+  if (t.name === N + " href sets") t.message = (t.message ? t.message + "; " : "") + us.toFixed(2) + " us/op";
+});
 test(function () {
   assert_true(us >= 0);
-}, N + " href sets => " + us.toFixed(2) + " us/op");
+}, N + " href sets");
 </script>
 </body>
 </html>

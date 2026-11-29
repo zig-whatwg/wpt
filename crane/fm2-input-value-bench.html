@@ -5,6 +5,11 @@
 <script src=/resources/testharness.js></script>
 <script src=/resources/testharnessreport.js></script>
 <script>
+const msgs = new Map();
+// A measured number goes in the subtest's message, never its name: docs/lessons/testing-a-measured-number-in-a-subtest-name-makes-the-test-unverifiable.md
+add_result_callback(t => {
+  if (msgs.has(t.name)) t.message = (t.message ? t.message + '; ' : '') + msgs.get(t.name);
+});
 for (const [type, values] of [
   ['text', ['form value one', 'form value two']],
   ['number', ['123.5', '456.25']],
@@ -16,7 +21,8 @@ for (const [type, values] of [
   const start = performance.now();
   for (let index = 0; index < 100000; ++index) input.value = values[index & 1];
   const elapsed = performance.now() - start;
+  msgs.set(`${type}: 100000 value setters`, `${elapsed.toFixed(3)} ms`);
   test(() => assert_equals(input.value, values[1]),
-       `${type}: ${elapsed.toFixed(3)} ms for 100000 value setters`);
+       `${type}: 100000 value setters`);
 }
 </script>

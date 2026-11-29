@@ -10,5 +10,10 @@ for (let i = 0; i < 1000; i++) {
   script.remove();
 }
 const eh2Elapsed = performance.now() - eh2Start;
-test(() => assert_equals(eh2Calls, 1000), 'EH2 scripts: ' + eh2Elapsed.toFixed(3) + ' ms for 1000 inline scripts');
+const eh2Name = 'EH2 scripts: 1000 inline scripts';
+// A measured number goes in the subtest's message, never its name: docs/lessons/testing-a-measured-number-in-a-subtest-name-makes-the-test-unverifiable.md
+add_result_callback(t => {
+  if (t.name === eh2Name) t.message = (t.message ? t.message + '; ' : '') + eh2Elapsed.toFixed(3) + ' ms';
+});
+test(() => assert_equals(eh2Calls, 1000), eh2Name);
 </script>

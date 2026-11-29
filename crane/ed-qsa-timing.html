@@ -11,7 +11,7 @@
 // replaces a 10,000-element subtree of the document by innerHTML - parsed,
 // so no element has a wrapper - and times querySelectorAll('*') over it,
 // (a) reading only .length, (b) then visiting every node. The times are in
-// the subtest names; both subtests always pass.
+// the subtest messages; both subtests always pass.
 const rounds = 10;
 const markup = '<section><p><b>x</b><i>y</i></p><ul><li>1</li><li>2</li><li>3</li></ul></section>'.repeat(1250);
 const host = document.getElementById('ed-host');
@@ -30,6 +30,13 @@ function measure(visit) {
 }
 const a = measure(false);
 const b = measure(true);
-test(() => { assert_equals(a.count, 10000); }, 'qsa length: ' + a.ms.toFixed(1) + ' ms for ' + rounds + ' rounds');
-test(() => { assert_equals(b.count, 10000); }, 'qsa iterate: ' + b.ms.toFixed(1) + ' ms for ' + rounds + ' rounds');
+const msgs = new Map();
+// A measured number goes in the subtest's message, never its name: docs/lessons/testing-a-measured-number-in-a-subtest-name-makes-the-test-unverifiable.md
+add_result_callback(t => {
+  if (msgs.has(t.name)) t.message = (t.message ? t.message + '; ' : '') + msgs.get(t.name);
+});
+msgs.set('qsa length: ' + rounds + ' rounds', a.ms.toFixed(1) + ' ms');
+test(() => { assert_equals(a.count, 10000); }, 'qsa length: ' + rounds + ' rounds');
+msgs.set('qsa iterate: ' + rounds + ' rounds', b.ms.toFixed(1) + ' ms');
+test(() => { assert_equals(b.count, 10000); }, 'qsa iterate: ' + rounds + ' rounds');
 </script>

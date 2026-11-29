@@ -16,6 +16,11 @@
 // round invalidates every style (a class flip on the container) and reads
 // them all again.
 const rounds = 20;
+const msgs = new Map();
+// A measured number goes in the subtest's message, never its name: docs/lessons/testing-a-measured-number-in-a-subtest-name-makes-the-test-unverifiable.md
+add_result_callback(t => {
+  if (msgs.has(t.name)) t.message = (t.message ? t.message + "; " : "") + msgs.get(t.name);
+});
 
 function time(container, elements) {
   const start = performance.now();
@@ -35,10 +40,11 @@ for (let i = 0; i < 1000; ++i) {
 }
 const plainElements = Array.from(plain.querySelectorAll('*'));
 const [plainMs, plainSum] = time(plain, plainElements);
+msgs.set("4000 elements without a select, " + rounds + " rounds", plainMs.toFixed(3) + " ms");
 test(() => {
   assert_equals(plainElements.length, 4000);
   assert_equals(plainSum, rounds * (1000 * 'block'.length + 1000 * 'inline'.length * 3));
-}, "4000 elements without a select, " + rounds + " rounds: " + plainMs.toFixed(3) + " ms");
+}, "4000 elements without a select, " + rounds + " rounds");
 
 const selects = document.getElementById('selects');
 for (let i = 0; i < 200; ++i) {
@@ -49,10 +55,11 @@ for (let i = 0; i < 200; ++i) {
 }
 const selectElements = Array.from(selects.querySelectorAll('select, option, optgroup'));
 const [selectMs, selectSum] = time(selects, selectElements);
+msgs.set("200 selects (half base-select) with 800 options and optgroups, " + rounds + " rounds", selectMs.toFixed(3) + " ms");
 test(() => {
   assert_equals(selectElements.length, 1000);
   // Native: inline-block select, block options and optgroup; base:
   // inline-flex select, flex options, block optgroup.
   assert_equals(selectSum, rounds * (100 * ('inline-block'.length + 4 * 'block'.length) + 100 * ('inline-flex'.length + 3 * 'flex'.length + 'block'.length)));
-}, "200 selects (half base-select) with 800 options and optgroups, " + rounds + " rounds: " + selectMs.toFixed(3) + " ms");
+}, "200 selects (half base-select) with 800 options and optgroups, " + rounds + " rounds");
 </script>

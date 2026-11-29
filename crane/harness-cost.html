@@ -48,17 +48,26 @@ for (let i = 0; i < N; i++) {
 }
 const failUs = ((Date.now() - t2) * 1000) / N;
 
+const msgs = new Map();
+// A measured number goes in the subtest's message, never its name: docs/lessons/testing-a-measured-number-in-a-subtest-name-makes-the-test-unverifiable.md
+add_result_callback(t => {
+  if (msgs.has(t.name)) t.message = (t.message ? t.message + "; " : "") + msgs.get(t.name);
+});
+msgs.set("RESULT empty test()", emptyUs.toFixed(0) + " us/subtest");
+msgs.set("RESULT passing test()", assertUs.toFixed(0) + " us/subtest");
+msgs.set("RESULT failing test()", failUs.toFixed(0) + " us/subtest");
+
 test(function () {
   assert_true(emptyUs >= 0);
-}, "RESULT empty test() => " + emptyUs.toFixed(0) + " us/subtest");
+}, "RESULT empty test()");
 
 test(function () {
   assert_true(assertUs >= 0);
-}, "RESULT passing test() => " + assertUs.toFixed(0) + " us/subtest");
+}, "RESULT passing test()");
 
 test(function () {
   assert_true(failUs >= 0);
-}, "RESULT failing test() => " + failUs.toFixed(0) + " us/subtest");
+}, "RESULT failing test()");
 </script>
 </body>
 </html>

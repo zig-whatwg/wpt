@@ -5,6 +5,11 @@
 <script src="/resources/testharnessreport.js"></script>
 <script>
 setup({explicit_done: true});
+let urlElapsed;
+// A measured number goes in the subtest's message, never its name: docs/lessons/testing-a-measured-number-in-a-subtest-name-makes-the-test-unverifiable.md
+add_result_callback(t => {
+  if (t.name === 'fa2 cost blob URLs' && urlElapsed !== undefined) t.message = (t.message ? t.message + '; ' : '') + urlElapsed.toFixed(3) + ' ms';
+});
 (async () => {
   const blob = new Blob(['blob-url-cost'], {type: 'text/plain'});
   async function once() {
@@ -17,6 +22,7 @@ setup({explicit_done: true});
   let length = 0;
   for (let i = 0; i < 1000; i++) length += await once();
   const elapsed = performance.now() - start;
-  test(() => assert_equals(length, 13000), 'fa2 cost blob URLs: ' + elapsed.toFixed(3) + ' ms');
+  urlElapsed = elapsed;
+  test(() => assert_equals(length, 13000), 'fa2 cost blob URLs');
 })().catch(e => test(() => { throw e; }, 'Blob URL cost completes')).finally(done);
 </script>

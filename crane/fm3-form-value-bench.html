@@ -26,9 +26,16 @@ for (let round = 0; round < 200; ++round) {
   for (const control of controls) control.value = values[round & 1];
 }
 const setElapsed = performance.now() - setStart;
+const msgs = new Map();
+// A measured number goes in the subtest's message, never its name: docs/lessons/testing-a-measured-number-in-a-subtest-name-makes-the-test-unverifiable.md
+add_result_callback(t => {
+  if (msgs.has(t.name)) t.message = (t.message ? t.message + '; ' : '') + msgs.get(t.name);
+});
+msgs.set('Build 500 controls', `${buildElapsed.toFixed(3)} ms`);
+msgs.set('100000 value setters', `${setElapsed.toFixed(3)} ms`);
 test(() => assert_equals(form.elements.length, 500),
-     `Build 500 controls: ${buildElapsed.toFixed(3)} ms`);
+     'Build 500 controls');
 test(() => {
   for (const control of controls) assert_equals(control.value, values[1]);
-}, `100000 value setters: ${setElapsed.toFixed(3)} ms`);
+}, '100000 value setters');
 </script>

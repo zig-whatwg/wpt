@@ -4008,8 +4008,13 @@
 </script>
 <script>
 const e1Elapsed = performance.now() - e1Start;
+const e1Name = 'Distinct inline scripts: 1000 scripts';
+// A measured number goes in the subtest's message, never its name: docs/lessons/testing-a-measured-number-in-a-subtest-name-makes-the-test-unverifiable.md
+add_result_callback(t => {
+  if (t.name === e1Name) t.message = (t.message ? t.message + '; ' : '') + e1Elapsed.toFixed(3) + ' ms';
+});
 test(() => {
   assert_equals(e1Ran, 1000);
   assert_equals(document.querySelectorAll('p.e1').length, 1000);
-}, 'Distinct inline scripts: ' + e1Elapsed.toFixed(3) + ' ms for 1000 scripts');
+}, e1Name);
 </script>
