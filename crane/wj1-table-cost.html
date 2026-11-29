@@ -4,6 +4,12 @@
 <script src="/resources/testharness.js"></script>
 <script src="/resources/testharnessreport.js"></script>
 <script>
+// Measured values go in the subtest messages, never the names
+// (docs/lessons/testing-a-measured-number-in-a-subtest-name-makes-the-test-unverifiable.md).
+const msgs = new Map();
+add_result_callback(r => {
+  if (msgs.has(r.name)) r.message = (r.message ? r.message + '; ' : '') + msgs.get(r.name);
+});
 
 const make = () => new WebAssembly.Table({element:'externref',initial:0});
 const read = t => t.length === 0 ? 1 : 0;
@@ -18,6 +24,7 @@ checksum = 0;
 const start = performance.now();
 for (let i = 0; i < 1000; i++) batch();
 const elapsed = performance.now() - start;
+msgs.set(`Wasm Table construction for 1000 batches`, `${elapsed.toFixed(6)} ms`);
 test(() => assert_equals(checksum, 1000 * 100),
-  `Wasm Table construction: ${elapsed.toFixed(6)} ms for 1000 batches`);
+  `Wasm Table construction for 1000 batches`);
 </script>

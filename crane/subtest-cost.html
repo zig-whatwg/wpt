@@ -15,9 +15,15 @@
 // three DOM operations and an assert. Three DOM operations are not 8ms of work,
 // so this splits the cost per operation to find which one it actually is.
 //
-// Each timing is reported as a subtest name so it shows up in the runner's
-// normal output; the assertions only guard against an operation being
-// optimized away or silently failing.
+// Each timing is reported as a subtest message so it shows up in the runner's
+// normal output, never in a name
+// (docs/lessons/testing-a-measured-number-in-a-subtest-name-makes-the-test-unverifiable.md);
+// the assertions only guard against an operation being optimized away or
+// silently failing.
+const msgs = new Map();
+add_result_callback(r => {
+  if (msgs.has(r.name)) r.message = (r.message ? r.message + '; ' : '') + msgs.get(r.name);
+});
 
 const N = 200;
 
@@ -26,9 +32,10 @@ function bench(label, fn) {
   let sink = 0;
   for (let i = 0; i < N; i++) sink += fn(i) | 0;
   const us = ((Date.now() - t0) * 1000) / N;
+  msgs.set(label, us.toFixed(2) + " us/op");
   test(function () {
     assert_true(sink === sink, "sink is well-defined");
-  }, label + " => " + us.toFixed(2) + " us/op");
+  }, label);
   return us;
 }
 
@@ -65,9 +72,10 @@ for (let i = 0; i < N; i++) {
   test(function () {}, "empty subtest " + i);
 }
 const perTest = ((Date.now() - t0) * 1000) / N;
+msgs.set("test() harness overhead", perTest.toFixed(2) + " us/subtest");
 test(function () {
   assert_true(perTest >= 0);
-}, "test() harness overhead => " + perTest.toFixed(2) + " us/subtest");
+}, "test() harness overhead");
 
 // 6. A pure-JS loop, as a floor. Anything above this is engine boundary cost.
 bench("pure JS baseline", function (i) {

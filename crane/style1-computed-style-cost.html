@@ -29,7 +29,13 @@
 //                offsetWidth read: the geometry read's style update resolves
 //                every element (dom.style.engine.updateStyleForRead).
 // The sums over ROUNDS rounds are globals the console reads, and are in the
-// subtest names; every subtest passes when the values are the expected ones.
+// subtest messages; every subtest passes when the values are the expected ones.
+// A measured time goes in a message, never a name
+// (docs/lessons/testing-a-measured-number-in-a-subtest-name-makes-the-test-unverifiable.md).
+const msgs = new Map();
+add_result_callback(r => {
+  if (msgs.has(r.name)) r.message = (r.message ? r.message + '; ' : '') + msgs.get(r.name);
+});
 const ROUNDS = 10, N = 2000, REPEAT = 20;
 const host = document.getElementById('host');
 const flushHost = document.getElementById('flush');
@@ -75,6 +81,7 @@ for (let r = 0; r < ROUNDS; r++) {
 }
 for (const [name, ms] of Object.entries(t)) globalThis[name] = ms;
 for (const [name, ms] of Object.entries(t)) {
-  test(() => { assert_true(ok, 'every computed value is the expected one'); }, name + ': ' + ms.toFixed(1) + ' ms for ' + ROUNDS + ' rounds');
+  msgs.set(name + ' for ' + ROUNDS + ' rounds', ms.toFixed(1) + ' ms');
+  test(() => { assert_true(ok, 'every computed value is the expected one'); }, name + ' for ' + ROUNDS + ' rounds');
 }
 </script>

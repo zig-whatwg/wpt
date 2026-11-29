@@ -5,6 +5,12 @@
 <script src="/resources/testharness.js"></script>
 <script src="/resources/testharnessreport.js"></script>
 <script>
+// Measured values go in the subtest messages, never the names
+// (docs/lessons/testing-a-measured-number-in-a-subtest-name-makes-the-test-unverifiable.md).
+const msgs = new Map();
+add_result_callback(r => {
+  if (msgs.has(r.name)) r.message = (r.message ? r.message + '; ' : '') + msgs.get(r.name);
+});
 for (const [property, values, expected] of [
   ["search", ["?a=left#value", "?b=right spaced"], "?b=right%20spaced"],
   ["pathname", ["/left/path", "/right/path"], "/right/path"],
@@ -16,8 +22,9 @@ for (const [property, values, expected] of [
   const start = performance.now();
   for (let i = 0; i < 100000; ++i) url[property] = values[i & 1];
   const elapsed = performance.now() - start;
+  msgs.set(`100000 URL.${property} assignments`, `${elapsed.toFixed(3)} ms`);
   test(() => assert_equals(url[property], expected),
-       `100000 URL.${property} assignments: ${elapsed.toFixed(3)} ms`);
+       `100000 URL.${property} assignments`);
 }
 
 </script>

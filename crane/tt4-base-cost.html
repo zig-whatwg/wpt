@@ -5,6 +5,12 @@
 <script src="/resources/testharnessreport.js"></script>
 <body>
 <script>
+// Measured values go in the subtest messages, never the names
+// (docs/lessons/testing-a-measured-number-in-a-subtest-name-makes-the-test-unverifiable.md).
+const msgs = new Map();
+add_result_callback(r => {
+  if (msgs.has(r.name)) r.message = (r.message ? r.message + '; ' : '') + msgs.get(r.name);
+});
 {
   const start = performance.now();
   for (let i = 0; i < 1000; ++i) {
@@ -15,7 +21,8 @@
     base.remove();
   }
   const elapsed = performance.now() - start;
-  test(() => assert_equals(document.querySelector('base'), null), '1000 base insert/change/remove ms=' + elapsed);
+  msgs.set('1000 base insert/change/remove', 'ms=' + elapsed);
+  test(() => assert_equals(document.querySelector('base'), null), '1000 base insert/change/remove');
 
   const base = document.createElement('base');
   base.href = '/crane/tt4-read/';
@@ -28,7 +35,8 @@
     let result;
     for (let i = 0; i < 10000; ++i) result = name === 'baseURI' ? document.baseURI : anchor.href;
     const elapsed = performance.now() - start;
-    test(() => assert_true(result.includes('/crane/tt4-read/')), '10000 ' + name + ' reads ms=' + elapsed);
+    msgs.set('10000 ' + name + ' reads', 'ms=' + elapsed);
+    test(() => assert_true(result.includes('/crane/tt4-read/')), '10000 ' + name + ' reads');
   }
   anchor.remove();
   base.remove();

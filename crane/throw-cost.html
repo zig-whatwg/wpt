@@ -15,6 +15,12 @@
 // thousands of such stubs, so if the throw itself is what costs milliseconds
 // then it is a tax on the whole corpus and not a property of one missing
 // feature. This times the throw path directly against a working accessor.
+// The times go in the subtest messages, never the names
+// (docs/lessons/testing-a-measured-number-in-a-subtest-name-makes-the-test-unverifiable.md).
+const msgs = new Map();
+add_result_callback(r => {
+  if (msgs.has(r.name)) r.message = (r.message ? r.message + '; ' : '') + msgs.get(r.name);
+});
 
 const N = 200;
 const a = document.createElement("a");
@@ -55,21 +61,25 @@ test(function () {
   assert_equals(threw, N, "every href set threw");
 }, "href set throws NotImplemented (" + threw + "/" + N + ")");
 
+msgs.set("implemented accessor (a.id)", okUs.toFixed(2) + " us/op");
 test(function () {
   assert_true(okUs >= 0);
-}, "implemented accessor (a.id) => " + okUs.toFixed(2) + " us/op");
+}, "implemented accessor (a.id)");
 
+msgs.set("throwing stub (a.href)", throwUs.toFixed(2) + " us/op");
 test(function () {
   assert_true(throwUs >= 0);
-}, "throwing stub (a.href) => " + throwUs.toFixed(2) + " us/op");
+}, "throwing stub (a.href)");
 
+msgs.set("pure JS throw", jsThrowUs.toFixed(2) + " us/op");
 test(function () {
   assert_true(jsThrowUs >= 0);
-}, "pure JS throw => " + jsThrowUs.toFixed(2) + " us/op");
+}, "pure JS throw");
 
+msgs.set("ratio throw/implemented", (throwUs / Math.max(okUs, 0.001)).toFixed(1) + "x");
 test(function () {
   assert_true(true);
-}, "ratio throw/implemented => " + (throwUs / Math.max(okUs, 0.001)).toFixed(1) + "x");
+}, "ratio throw/implemented");
 </script>
 </body>
 </html>

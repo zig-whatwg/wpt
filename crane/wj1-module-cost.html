@@ -4,6 +4,12 @@
 <script src="/resources/testharness.js"></script>
 <script src="/resources/testharnessreport.js"></script>
 <script>
+// Measured values go in the subtest messages, never the names
+// (docs/lessons/testing-a-measured-number-in-a-subtest-name-makes-the-test-unverifiable.md).
+const msgs = new Map();
+add_result_callback(r => {
+  if (msgs.has(r.name)) r.message = (r.message ? r.message + '; ' : '') + msgs.get(r.name);
+});
 const bytes = new Uint8Array([0,97,115,109,1,0,0,0,1,5,1,96,0,1,127,
   3,2,1,0,7,10,1,6,97,110,115,119,101,114,0,0,10,6,1,4,0,65,42,11]);
 function batch() {
@@ -17,6 +23,7 @@ let sum = 0;
 const start = performance.now();
 for (let repeat = 0; repeat < 1000; ++repeat) sum += batch();
 const elapsed = performance.now() - start;
+msgs.set('Wasm 100-module batches for 1000 batches', elapsed.toFixed(6) + ' ms');
 test(() => assert_equals(sum, 4200000),
-  'Wasm 100-module batches: ' + elapsed.toFixed(6) + ' ms for 1000 batches');
+  'Wasm 100-module batches for 1000 batches');
 </script>

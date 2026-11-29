@@ -5,6 +5,12 @@
 <script src="/resources/testharness.js"></script>
 <script src="/resources/testharnessreport.js"></script>
 <body><script>
+// Measured values go in the subtest messages, never the names
+// (docs/lessons/testing-a-measured-number-in-a-subtest-name-makes-the-test-unverifiable.md).
+const msgs = new Map();
+add_result_callback(r => {
+  if (msgs.has(r.name)) r.message = (r.message ? r.message + '; ' : '') + msgs.get(r.name);
+});
 promise_test(async t => {
   async function loadFrame(index) {
     const frame = document.createElement("iframe");
@@ -39,7 +45,8 @@ promise_test(async t => {
     assert_equals(item.canceled, 100, "every assignment reaches a canceled navigate event");
     assert_equals(item.target.location.href, item.original, "cancellation preserves the target URL");
   }
+  msgs.set("10000 canceled Location.search assignments", `${elapsed.toFixed(3)} ms`);
   test(() => assert_equals(measured.length * 100, 10000),
-       `10000 canceled Location.search assignments: ${elapsed.toFixed(3)} ms`);
+       "10000 canceled Location.search assignments");
 }, "100 target contexts each complete 100 canceled Location.search assignments");
 </script>

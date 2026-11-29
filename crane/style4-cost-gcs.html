@@ -16,7 +16,13 @@
 "use strict";
 // The used color scheme and the system colors are resolved once per
 // computed style: a cold pass resolves every element, a warm pass hits the
-// cache, a pass after one mutation resolves again. Times in result names.
+// cache, a pass after one mutation resolves again. Times in result messages,
+// never the names
+// (docs/lessons/testing-a-measured-number-in-a-subtest-name-makes-the-test-unverifiable.md).
+const msgs = new Map();
+add_result_callback(r => {
+  if (msgs.has(r.name)) r.message = (r.message ? r.message + '; ' : '') + msgs.get(r.name);
+});
 const kinds = ["div", "span", "p", "a", "mark"];
 const elements = [];
 for (let i = 0; i < 100; i++) {
@@ -46,6 +52,7 @@ for (const label of ["cold", "warm", "after a mutation"]) {
   total += pass();
   times.push(label + " " + (performance.now() - start).toFixed(3) + " ms");
 }
-test(() => assert_true(total > 0), "10,000 elements, color and background-color: " + times.join(", "));
+msgs.set("10,000 elements, color and background-color", times.join(", "));
+test(() => assert_true(total > 0), "10,000 elements, color and background-color");
 </script>
 </body>

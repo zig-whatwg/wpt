@@ -4,8 +4,14 @@
 <script src="/resources/testharness.js"></script>
 <script src="/resources/testharnessreport.js"></script>
 <script>
+// Measured values go in the subtest messages, never the names
+// (docs/lessons/testing-a-measured-number-in-a-subtest-name-makes-the-test-unverifiable.md).
+const msgs = new Map();
+add_result_callback(r => {
+  if (msgs.has(r.name)) r.message = (r.message ? r.message + '; ' : '') + msgs.get(r.name);
+});
 // Each measurement keeps only one batch live and checks the constructed values.
-// Timing is the subtest name so the same frozen runner records both sides.
+// Timing is the subtest message so the same frozen runner records both sides.
 function measure(label, batches, make, read) {
   let checksum = 0;
   function batch() {
@@ -18,8 +24,9 @@ function measure(label, batches, make, read) {
   const start = performance.now();
   for (let i = 0; i < batches; i++) batch();
   const elapsed = performance.now() - start;
+  msgs.set(`${label} for ${batches} batches`, `${elapsed.toFixed(6)} ms`);
   test(() => assert_equals(checksum, batches * 100),
-    `${label}: ${elapsed.toFixed(6)} ms for ${batches} batches`);
+    `${label} for ${batches} batches`);
 }
 measure('Wasm Memory construction', 100,
   () => new WebAssembly.Memory({initial:0,maximum:1}), m => m.buffer.byteLength === 0 ? 1 : 0);

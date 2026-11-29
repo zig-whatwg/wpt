@@ -5,12 +5,19 @@
 <script src="/resources/testharness.js"></script>
 <script src="/resources/testharnessreport.js"></script>
 <script>
+// Measured values go in the subtest messages, never the names
+// (docs/lessons/testing-a-measured-number-in-a-subtest-name-makes-the-test-unverifiable.md).
+const msgs = new Map();
+add_result_callback(r => {
+  if (msgs.has(r.name)) r.message = (r.message ? r.message + '; ' : '') + msgs.get(r.name);
+});
 const start = performance.now();
 let last;
 for (let i = 0; i < 100000; ++i) last = document.createElementNS('http://www.w3.org/2000/svg', 'g');
 const elapsed = performance.now() - start;
+msgs.set('xm1 createElementNS SVG ms', elapsed.toFixed(3));
 test(() => {
   assert_equals(last.namespaceURI, 'http://www.w3.org/2000/svg');
   assert_equals(last.localName, 'g');
-}, 'xm1 createElementNS SVG ms: ' + elapsed.toFixed(3));
+}, 'xm1 createElementNS SVG ms');
 </script>

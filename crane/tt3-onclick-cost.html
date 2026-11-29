@@ -6,6 +6,12 @@
 <script src="/resources/testharnessreport.js"></script>
 <body>
 <script>
+// Measured values go in the subtest messages, never the names
+// (docs/lessons/testing-a-measured-number-in-a-subtest-name-makes-the-test-unverifiable.md).
+const msgs = new Map();
+add_result_callback(r => {
+  if (msgs.has(r.name)) r.message = (r.message ? r.message + '; ' : '') + msgs.get(r.name);
+});
 const element = document.createElement("button");
 document.body.append(element);
 const handler = () => {};
@@ -16,9 +22,10 @@ for (let i = 0; i < 100000; ++i) {
   if (element.onclick === handler) ++matches;
 }
 const handlerElapsed = performance.now() - handlerStart;
+msgs.set("Onclick access for 100000 pairs", handlerElapsed.toFixed(3) + " ms");
 test(() => {
   assert_equals(matches, 100000);
-}, "Onclick access: " + handlerElapsed.toFixed(3) + " ms for 100000 pairs");
+}, "Onclick access for 100000 pairs");
 element.onclick = null;
 element.remove();
 </script>

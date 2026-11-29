@@ -3008,8 +3008,14 @@
 <div><p>row 2999 <span>text</span> <em>more</em></p></div>
 <p id="last">last</p>
 <script>
+const parsedMs = Math.round(performance.now() - costStart);
+// The time goes in the subtest's message, never its name
+// (docs/lessons/testing-a-measured-number-in-a-subtest-name-makes-the-test-unverifiable.md).
+add_result_callback(r => {
+  if (r.name === "the page parsed") r.message = (r.message ? r.message + '; ' : '') + parsedMs + " ms";
+});
 test(() => {
   assert_equals(document.querySelectorAll("div").length, 3000);
-}, "the page parsed: " + Math.round(performance.now() - costStart) + " ms");
+}, "the page parsed");
 </script>
 </body>

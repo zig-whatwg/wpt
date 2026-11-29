@@ -5,6 +5,12 @@
 <script src="/resources/testharness.js"></script>
 <script src="/resources/testharnessreport.js"></script>
 <script>
+// Measured values go in the subtest messages, never the names
+// (docs/lessons/testing-a-measured-number-in-a-subtest-name-makes-the-test-unverifiable.md).
+const msgs = new Map();
+add_result_callback(r => {
+  if (msgs.has(r.name)) r.message = (r.message ? r.message + '; ' : '') + msgs.get(r.name);
+});
 const xmlDocument = document.implementation.createDocument(null, 'root');
 const root = xmlDocument.documentElement;
 for (let i = 1; i < 10000; ++i) {
@@ -18,8 +24,9 @@ let actual = '';
 const started = performance.now();
 for (let i = 0; i < 100; ++i) actual = serializer.serializeToString(root);
 const elapsed = performance.now() - started;
+msgs.set('XML serialize for 10000 elements x100', elapsed.toFixed(3) + ' ms');
 test(() => {
   assert_equals(root.childNodes.length, 9999);
   assert_equals(actual, expected);
-}, 'XML serialize: ' + elapsed.toFixed(3) + ' ms for 10000 elements x100');
+}, 'XML serialize for 10000 elements x100');
 </script>

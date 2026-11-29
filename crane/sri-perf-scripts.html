@@ -5,6 +5,12 @@
 <script src="/resources/testharness.js"></script>
 <script src="/resources/testharnessreport.js"></script>
 <script>
+// The time goes in the subtest's message, never its name
+// (docs/lessons/testing-a-measured-number-in-a-subtest-name-makes-the-test-unverifiable.md).
+const msgs = new Map();
+add_result_callback(r => {
+  if (msgs.has(r.name)) r.message = (r.message ? r.message + '; ' : '') + msgs.get(r.name);
+});
 promise_test(async () => {
   const start = performance.now();
   for (let i = 0; i < 200; ++i) {
@@ -19,6 +25,7 @@ promise_test(async () => {
     script.remove();
   }
   const elapsed = performance.now() - start;
-  test(() => assert_greater_than_equal(elapsed, 0), 'SRI script200 elapsed_ms=' + elapsed);
+  msgs.set('SRI script200', 'elapsed_ms=' + elapsed);
+  test(() => assert_greater_than_equal(elapsed, 0), 'SRI script200');
 }, '200 same-origin scripts with matching integrity');
 </script>

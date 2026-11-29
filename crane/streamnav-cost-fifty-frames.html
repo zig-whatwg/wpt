@@ -8,7 +8,13 @@
 <script>
 // The cost of loading 50 frames of a 30 KB page each: every frame's
 // document is parsed as its body arrives (streamnav). The time is in the
-// subtest's name; the assertions only check that every frame loaded whole.
+// subtest's message, never its name
+// (docs/lessons/testing-a-measured-number-in-a-subtest-name-makes-the-test-unverifiable.md);
+// the assertions only check that every frame loaded whole.
+const msgs = new Map();
+add_result_callback(r => {
+  if (msgs.has(r.name)) r.message = (r.message ? r.message + '; ' : '') + msgs.get(r.name);
+});
 promise_test(async t => {
   const start = performance.now();
   const frames = await Promise.all(Array.from({length: 50}, (_, i) => new Promise(resolve => {
@@ -20,6 +26,7 @@ promise_test(async t => {
   const elapsed = performance.now() - start;
   for (const f of frames) assert_equals(f.contentDocument.querySelectorAll("section").length, 300);
   t.step_func(() => {})();
-  promise_test(async () => {}, "Fifty frames: " + elapsed.toFixed(3) + " ms");
+  msgs.set("Fifty frames", elapsed.toFixed(3) + " ms");
+  promise_test(async () => {}, "Fifty frames");
 }, "fifty frames load whole");
 </script>

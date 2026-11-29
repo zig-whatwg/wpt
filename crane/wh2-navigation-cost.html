@@ -4,6 +4,12 @@
 <script src="/resources/testharness.js"></script>
 <script src="/resources/testharnessreport.js"></script>
 <body><script>
+// Measured values go in the subtest messages, never the names
+// (docs/lessons/testing-a-measured-number-in-a-subtest-name-makes-the-test-unverifiable.md).
+const msgs = new Map();
+add_result_callback(r => {
+  if (msgs.has(r.name)) r.message = (r.message ? r.message + '; ' : '') + msgs.get(r.name);
+});
 promise_test(async t => {
   const frame = document.createElement("iframe");
   t.add_cleanup(() => frame.remove());
@@ -16,7 +22,8 @@ promise_test(async t => {
     });
   }
   const elapsed = performance.now() - start;
+  msgs.set("200 iframe navigations", `${elapsed.toFixed(3)} ms`);
   test(() => assert_equals(new URL(frame.contentWindow.location.href).search, "?navigation=199"),
-       `200 iframe navigations: ${elapsed.toFixed(3)} ms`);
+       "200 iframe navigations");
 }, "200 iframe navigations complete");
 </script>
