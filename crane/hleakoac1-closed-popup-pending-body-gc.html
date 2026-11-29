@@ -1,0 +1,93 @@
+<!DOCTYPE html>
+<meta charset="utf-8">
+<title>A popup closed while its fetched body is still arriving is collected</title>
+<link rel="help" href="https://html.spec.whatwg.org/multipage/document-lifecycle.html#destroy-a-document">
+<link rel="help" href="https://fetch.spec.whatwg.org/#body-fully-read">
+<script src="/resources/testharness.js"></script>
+<script src="/resources/testharnessreport.js"></script>
+<body>
+<script>
+// Lane hleakoac1 (batch 2). The popup's own script fetches a body that
+// trickles in and reads it with text(); the test closes the popup once
+// fetch() has resolved, while the body is still arriving. "Destroy a
+// document" cancels the fetch and discards its queued tasks, so the read
+// never settles - and nothing may keep the closed popup's realm alive for
+// it: once script lets go of the popup, the collector takes it (Blink:
+// BodyStreamBuffer::ContextDestroyed stops the load and clears its
+// keep-alive). In Crane the body read's pending-activity keep on the
+// Response and the read's and the stream's pull promises were roots, and
+// the realm outlived its popup until the Browser's end
+// (html/cross-origin-opener-policy/iframe-popup-*.https.html, the
+// dispatcher's executor polling with fetch + text()).
+//
+// The check: a WeakRef to the popup's WindowProxy, which only its realm
+// keeps once the opener drops it, is cleared after collections.
+
+function collect() {
+  if (self.TestUtils && TestUtils.gc) return TestUtils.gc();
+  let junk = [];
+  for (let i = 0; i < 300000; i++) junk.push({ i, s: "x" + i });
+  junk = null;
+  return Promise.resolve();
+}
+
+const turn = () => new Promise(resolve => setTimeout(resolve, 0));
+
+// Opens the popup, starts its read, closes it once its fetch has resolved,
+// and returns a WeakRef to it - holding no other reference.
+async function closePopupMidBody() {
+  let w = window.open("about:blank", "_blank");
+  const headers = new Promise(resolve => {
+    self.addEventListener("message", function listener(e) {
+      if (e.data !== "headers") return;
+      self.removeEventListener("message", listener);
+      resolve();
+    });
+  });
+  // The popup's own realm runs the fetch and the read (its eval).
+  w.eval(`fetch("/fetch/api/resources/trickle.py?ms=200&count=50")
+    .then(r => { opener.postMessage("headers", "*"); return r.text(); });`);
+  await headers;
+  w.close();
+  while (!w.closed) await turn();
+  const ref = new WeakRef(w);
+  w = null;
+  return ref;
+}
+
+promise_test(async () => {
+  const ref = await closePopupMidBody();
+  // The close's task, then the realm's detach, then collections - each in
+  // a task of its own, so the WeakRef's target is not kept for the job.
+  for (let i = 0; i < 6; i++) {
+    await turn();
+    await collect();
+  }
+  await turn();
+  assert_equals(ref.deref(), undefined, "the closed popup's WindowProxy was collected");
+}, "a popup closed while its fetched body is still being read is collected once script lets it go");
+
+promise_test(async () => {
+  // The control: the same popup whose read finished before the close.
+  let w = window.open("about:blank", "_blank");
+  await new Promise(resolve => {
+    self.addEventListener("message", function listener(e) {
+      if (e.data !== "read") return;
+      self.removeEventListener("message", listener);
+      resolve();
+    });
+    w.eval(`fetch("/fetch/api/resources/trickle.py?ms=10&count=2")
+      .then(r => r.text()).then(() => opener.postMessage("read", "*"));`);
+  });
+  w.close();
+  while (!w.closed) await turn();
+  const ref = new WeakRef(w);
+  w = null;
+  for (let i = 0; i < 6; i++) {
+    await turn();
+    await collect();
+  }
+  await turn();
+  assert_equals(ref.deref(), undefined, "the closed popup's WindowProxy was collected");
+}, "a popup closed after its fetched body was read is collected once script lets it go (the control)");
+</script>
