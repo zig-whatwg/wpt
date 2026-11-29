@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<meta charset="utf-8">
+<title>An asynchronous XMLHttpRequest's timeout does not count a long task</title>
+<link rel="help" href="https://xhr.spec.whatwg.org/#the-send()-method">
+<script src="/resources/testharness.js"></script>
+<script src="/resources/testharnessreport.js"></script>
+<script>
+// Moved unchanged out of net-xhr-async.html (lane flakes3, 2026-11-29, the
+// integrator's approval). There its 500 ms busy loop ran in the same script
+// that started that file's first subtest - a slow(500) request and a 50 ms
+// timer - so the event loop was never free while that request was in flight
+// and the timer met the response at the loop's end ("a timer runs while a
+// request is in flight" failed 20 of 20 runs on server1, 1 of 3 on chat2).
+// Upstream's xhr/xhr-timeout-longtask.any.js asserts the same behaviour
+// (Chrome 158 and Safari 27.2 pass it). Here the request has the host's
+// connection slots to itself; with the six held by other requests during
+// the long task it is not sent until the task ends (queue item 64:
+// networking that progresses while script runs).
+const slow = ms => `/common/slow.py?delay=${ms}`;
+
+async_test(t => {
+  // The request leaves at send(), not when the script that sent it is done:
+  // a long task does not count against the timeout.
+  const xhr = new XMLHttpRequest();
+  xhr.open("GET", slow(100));
+  xhr.timeout = 400;
+  xhr.ontimeout = t.unreached_func("timeout");
+  xhr.onload = t.step_func_done();
+  xhr.send();
+  const start = performance.now();
+  while (performance.now() - start < 500) { }
+}, "a long task does not count against the timeout");
+</script>

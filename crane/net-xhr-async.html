@@ -9,6 +9,13 @@
 // send() step 11 fetches req in parallel: the event loop keeps turning while
 // the response is on its way, two requests are in flight at once, and a
 // timeout or abort() ends a request that has not been answered.
+//
+// No subtest here may hold the event loop: the first one's timer has to be
+// free to run while its request is in flight. The long-task subtest that was
+// here ran a 500 ms busy loop in this same script, and the first subtest
+// failed 20 of 20 runs on server1 (lane flakes3, 2026-11-29: the response
+// was in by the loop's end and was delivered before the overdue timer); it
+// lives in net-xhr-async-long-task.html now.
 const slow = ms => `/common/slow.py?delay=${ms}`;
 
 function get(url, setup) {
@@ -114,17 +121,4 @@ promise_test(async t => {
   await garbageCollect();
   assert_equals(await loaded, "loadend");
 }, "a request nobody holds is not collected while it is outstanding");
-
-async_test(t => {
-  // The request leaves at send(), not when the script that sent it is done:
-  // a long task does not count against the timeout.
-  const xhr = new XMLHttpRequest();
-  xhr.open("GET", slow(100));
-  xhr.timeout = 400;
-  xhr.ontimeout = t.unreached_func("timeout");
-  xhr.onload = t.step_func_done();
-  xhr.send();
-  const start = performance.now();
-  while (performance.now() - start < 500) { }
-}, "a long task does not count against the timeout");
 </script>

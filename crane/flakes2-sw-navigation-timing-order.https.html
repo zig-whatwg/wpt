@@ -33,6 +33,26 @@
   of likely: it reaches the worker's scope through a redirect the server
   holds for a second, so its workerStart - the FINAL service worker start
   time, taken after the redirect - is a second past the time origin.
+
+  A fetch timestamp after the time origin is never 0 (lane tbfix1, the
+  integrator's design-A ruling of 2026-11-27: WebKit's
+  networkLoadTimeToDOMHighResTimeStamp, 306074@main): a moment inside the
+  origin's tick reads one tick. Crane converts the service worker timing that
+  way too, so a navigation to an active worker whose worker start, fetch
+  event dispatch and handler all fall in the frame's origin tick reads
+  workerStart = fetchStart = 0.125 while the handler's performance.now() +
+  timeOrigin reads the origin itself (lane flakes3, 2026-11-29: 2 of 20
+  navigations a run on server1; this file then failed 14 of 20 runs). Inside
+  that tick three things cannot all hold: (a) workerStart > 0 for a
+  controlled navigation (design A, and service-workers/service-worker/
+  navigation-timing.https.html), (b) workerStart <= fetchStart, and (c)
+  fetchStart <= the handler's reading - (a) and (b) put fetchStart a tick
+  past the origin, and the handler ran before that tick ended. Only raising
+  the worker's clock or a delay could keep (c), and WebKit's rule has the
+  same corner. The integrator's ruling flakes3-1 (2026-11-29) keeps the
+  engine: the second test asserts what the ruled conversion keeps - the
+  handler's reading is not before fetchStart, or, when fetchStart is the
+  raised tick, not before the time origin.
 -->
 <script src="/resources/testharness.js"></script>
 <script src="/resources/testharnessreport.js"></script>
@@ -74,7 +94,12 @@ promise_test(async (t) => {
     const origin = w.performance.timeOrigin;
     const fetchStart = entry.fetchStart + origin;
     assert_less_than_equal(entry.workerStart + origin, fetchStart, `navigation ${i}: workerStart is not after fetchStart`);
-    assert_greater_than_equal(w.handleFetchEvent, fetchStart, `navigation ${i}: fetchStart is marked before the fetch event handler runs`);
+    // One tick (Crane's coarsening resolution) is what a dispatch inside the
+    // origin's tick is raised to (header: ruling flakes3-1); the worker's
+    // clock is not raised, so its reading is held to the origin then.
+    const raised = entry.fetchStart === 0.125;
+    assert_greater_than_equal(w.handleFetchEvent, raised ? origin : fetchStart,
+        `navigation ${i}: fetchStart is marked before the fetch event handler runs` + (raised ? ' (fetchStart raised to one tick)' : ''));
     frame.remove();
   }
 }, 'navigations to an active worker');
