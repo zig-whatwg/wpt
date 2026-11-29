@@ -5,6 +5,14 @@
 <script src="/resources/testharness.js"></script>
 <script src="/resources/testharnessreport.js"></script>
 <script>
+// The subtest's name is fixed (a measured time in it made every run's names
+// differ: docs/lessons/testing-a-measured-number-in-a-subtest-name-makes-the-test-unverifiable.md);
+// the time is the subtest's message, set after testharness.js clears a pass's.
+const name = '200 classic workers';
+let elapsed;
+add_result_callback(t => {
+  if (t.name === name && elapsed !== undefined) t.message = (t.message ? t.message + '; ' : '') + elapsed.toFixed(3) + ' ms';
+});
 promise_test(async t => {
   const start = performance.now();
   for (let i = 0; i < 200; ++i) {
@@ -14,6 +22,6 @@ promise_test(async t => {
       worker.onerror = e => { worker.terminate(); reject(e); };
     });
   }
-  t.name = '200 classic workers: ' + (performance.now() - start).toFixed(3) + ' ms';
-}, '200 classic workers');
+  elapsed = performance.now() - start;
+}, name);
 </script>

@@ -12,17 +12,23 @@ const worker = new Worker(workerURL);
 let received = 0;
 let started;
 let finished = false;
+// A fixed subtest name; the time is its message (docs/lessons/testing-a-measured-number-in-a-subtest-name-makes-the-test-unverifiable.md).
+const name = '10000 worker round trips';
+let elapsed;
+add_result_callback(t => {
+  if (t.name === name && elapsed !== undefined) t.message = (t.message ? t.message + '; ' : '') + 'elapsed_ms=' + elapsed.toFixed(3);
+});
 function finish(error) {
   if (finished) return;
   finished = true;
   clearTimeout(watchdog);
   worker.terminate();
   URL.revokeObjectURL(workerURL);
-  const elapsed = started === undefined ? 0 : performance.now() - started;
+  elapsed = started === undefined ? 0 : performance.now() - started;
   test(() => {
     assert_equals(error, undefined);
     assert_equals(received, 10000);
-  }, '10000 worker round trips; elapsed_ms=' + elapsed.toFixed(3));
+  }, name);
   done();
 }
 const watchdog = setTimeout(() => finish('Timed out exchanging messages'), 50000);

@@ -10,7 +10,13 @@
 // Lane nav2 batch 7 (cause D): DOM dispatch step 5's targetOverride is a new
 // field of the event path's input, null on every dispatch but HTML's Window
 // load and page transition events. A cost pair on these loops shows the
-// ordinary path unchanged. Each subtest's name carries its time.
+// ordinary path unchanged. Each subtest's name is fixed and its time is its
+// message (a time in the name made every run's names differ:
+// docs/lessons/testing-a-measured-number-in-a-subtest-name-makes-the-test-unverifiable.md).
+const times = new Map();
+add_result_callback(t => {
+  if (times.has(t.name)) t.message = (t.message ? t.message + '; ' : '') + times.get(t.name).toFixed(3) + ' ms';
+});
 function time(label, n, target, make) {
   let delivered = 0;
   const listener = () => delivered++;
@@ -23,10 +29,12 @@ function time(label, n, target, make) {
   const elapsed = performance.now() - start;
   at.removeEventListener("nav2b7", listener);
   document.body.removeEventListener("nav2b7", listener);
+  const name = label + ": " + n + " dispatches";
+  times.set(name, elapsed);
   test(() => {
     assert_greater_than_equal(delivered, n);
     assert_equals(event.eventPhase, Event.NONE);
-  }, label + ": " + n + " dispatches in " + elapsed.toFixed(3) + " ms");
+  }, name);
 }
 time("EventTarget", 100000, new EventTarget(), () => new Event("nav2b7"));
 time("span in a tree, bubbling", 100000, document.getElementById("leaf"), () => new Event("nav2b7", { bubbles: true }));
