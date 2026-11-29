@@ -1,0 +1,56 @@
+<!doctype html>
+<meta charset=utf-8>
+<title>A request whose fresh connection closes with no response is sent once more only for GET, HEAD and OPTIONS</title>
+<!--
+  Lane netnav2, user ruling 2026-11-28 (the browsers' majority, mechanism by
+  mechanism; src/fetch/algorithms/fetch_job.zig retryEmptyResponse has the
+  evidence). Probe (Chrome 157 / Firefox 161 / Safari 27), attempts for a
+  request whose FRESH connection closed with no response byte: GET, HEAD and
+  OPTIONS 1/10/4; PUT 1/1/1; DELETE and PATCH 1/10/1; POST 1/1/1. Firefox and
+  Safari resend the safe methods (Chrome does not); the majority resends no
+  other method; how often has no majority, so RFC 9110 9.2.2: once.
+  Every answer of the handler closes its connection, so every request here
+  goes on a fresh one (a reused connection's resend is another mechanism).
+-->
+<script src="/resources/testharness.js"></script>
+<script src="/resources/testharnessreport.js"></script>
+<script src="/common/utils.js"></script>
+<script src="/common/get-host-info.sub.js"></script>
+<body>
+<script>
+const base = get_host_info().HTTP_REMOTE_ORIGIN + '/crane/resources/netnav2-empty-close.py';
+async function attempts(token) {
+  const r = await fetch(`${base}?token=${token}&count=1`);
+  return Number(await r.text());
+}
+
+for (const method of ['GET', 'HEAD', 'OPTIONS']) {
+  promise_test(async () => {
+    const token = self.token();
+    const response = await fetch(`${base}?token=${token}`, {method, cache: 'no-store'});
+    assert_equals(response.status, 200, 'the second request is answered');
+    assert_equals(await attempts(token), 2, 'sent twice');
+  }, `${method}: sent once more, on a new connection`);
+}
+
+for (const method of ['POST', 'PUT', 'DELETE', 'PATCH']) {
+  promise_test(async (t) => {
+    const token = self.token();
+    const init = {method, cache: 'no-store'};
+    if (method !== 'DELETE') init.body = 'netnav2';
+    await promise_rejects_js(t, TypeError, fetch(`${base}?token=${token}`, init));
+    assert_equals(await attempts(token), 1, 'sent once');
+  }, `${method}: not sent again`);
+}
+
+promise_test(async () => {
+  const token = self.token();
+  const frame = document.createElement('iframe');
+  const loaded = new Promise(resolve => frame.onload = resolve);
+  frame.src = `${base}?token=${token}`;
+  document.body.append(frame);
+  await loaded;
+  assert_equals(await attempts(token), 2, 'the navigation request is sent twice');
+  frame.remove();
+}, 'A navigation\'s GET: sent once more, on a new connection');
+</script>

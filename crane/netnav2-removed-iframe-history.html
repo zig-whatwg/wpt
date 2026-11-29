@@ -1,0 +1,56 @@
+<!doctype html>
+<meta charset=utf-8>
+<title>A removed iframe's history entries leave the joint session history, and history.length drops at once</title>
+<!--
+  Lane netnav2, user ruling 2026-11-28 (src/html/navigation/joint_history.zig
+  removeNavigable has the evidence): (1) the entries go - HTML "destroy a
+  child navigable" step 7 and Firefox 161; Chrome 157 and Safari 27 keep them
+  (open bugs crbug 575945210, WebKit 328256 and 289295); (2) history.length
+  drops synchronously, as Firefox and discard_iframe_history_3/4 have it (the
+  spec writes it in a queued task; wpt PR 63955, open, tests that).
+  Probe: Firefox 161 read 3 -> 2 synchronously after removeChild and its
+  first history.back() reached the top's previous entry; Chrome and Safari
+  kept 3 and their first back() did nothing.
+-->
+<script src="/resources/testharness.js"></script>
+<script src="/resources/testharnessreport.js"></script>
+<body>
+<script>
+function loaded(frame) {
+  return new Promise(resolve => frame.addEventListener('load', resolve, {once: true}));
+}
+function hashchange() {
+  return new Promise(resolve => addEventListener('hashchange', resolve, {once: true}));
+}
+
+for (const kind of ['navigated', 'pushState']) {
+  promise_test(async t => {
+    const changed = hashchange();
+    location.hash = `#${kind}`;
+    await changed;
+    const start = history.length;
+
+    const frame = document.createElement('iframe');
+    frame.src = '/common/blank.html';
+    const first = loaded(frame);
+    document.body.append(frame);
+    await first;
+    if (kind === 'navigated') {
+      const second = loaded(frame);
+      frame.src = '/common/blank.html?second';
+      await second;
+    } else {
+      frame.contentWindow.history.pushState(null, '', '?pushed');
+    }
+    assert_equals(history.length, start + 1, 'the iframe added an entry');
+
+    frame.remove();
+    assert_equals(history.length, start, 'removing it drops its entry at once');
+
+    const back = hashchange();
+    history.back();
+    await back;
+    assert_equals(location.hash, '', 'the first back() reaches the top\'s previous entry');
+  }, `A ${kind} iframe's entry goes with it`);
+}
+</script>

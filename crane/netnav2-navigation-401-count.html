@@ -1,0 +1,31 @@
+<!doctype html>
+<meta charset=utf-8>
+<title>A navigation to a 401 Basic URL with no credentials is sent once before its prompt</title>
+<!--
+  Lane netnav2, user ruling 2026-11-28 (a stated deviation from Fetch
+  HTTP-network-or-cache fetch 15.3/15.4, whose text resends the same request
+  before prompting when the use-URL-credentials flag is set and the URL has
+  no credentials; src/fetch/algorithms/http_fetch.zig
+  httpNetworkOrCacheFetchFinish has the evidence). Probe: a navigation to a
+  401 Basic URL reached the server once in Chrome 157, Firefox 161 and
+  Safari 27. Crane has no prompting UI: the 401's document loads.
+-->
+<script src="/resources/testharness.js"></script>
+<script src="/resources/testharnessreport.js"></script>
+<script src="/common/utils.js"></script>
+<body>
+<script>
+promise_test(async () => {
+  const token = self.token();
+  const url = `resources/netnav2-auth-count.py?token=${token}`;
+  const frame = document.createElement('iframe');
+  const loaded = new Promise(resolve => frame.onload = resolve);
+  frame.src = url;
+  document.body.append(frame);
+  await loaded;
+  const count = await (await fetch(`${url}&count=1`)).text();
+  assert_equals(count, '1', 'one request before the prompt nobody answers');
+  assert_equals(frame.contentDocument.title, '401', 'the 401 is shown');
+  frame.remove();
+}, 'A navigation to a 401 Basic URL with no credentials is sent once');
+</script>
