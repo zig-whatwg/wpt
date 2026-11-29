@@ -9,6 +9,11 @@
 // Q80/Q82: a reported style-flush / matching-path control, not a pure matcher
 // clock. This is the exact Q75 depth-10 sheet. Every subject is fresh; parsing
 // and setup are outside the timed span. Depth 20 is deliberately not measured.
+// Measured values go in the message, never the name (docs/lessons/testing-a-measured-number-in-a-subtest-name-makes-the-test-unverifiable.md).
+const msgs = new Map();
+add_result_callback(t => {
+  if (msgs.has(t.name)) t.message = (t.message ? t.message + '; ' : '') + msgs.get(t.name);
+});
 const depth = 10;
 const sheetText = ".a { color: red;" + "&& { color: red;".repeat(depth) + "}".repeat(depth + 1);
 const style = document.createElement("style");
@@ -43,9 +48,10 @@ for (let i = 0; i < subjects.length; ++i) {
   colors[i] = getComputedStyle(subjects[i]).color;
 }
 const elapsed = performance.now() - started;
+msgs.set("CP1_NESTED_DOUBLE_10_FLUSH_MS; 1000 fresh subjects, 11 rules", `CP1_NESTED_DOUBLE_10_FLUSH_MS=${elapsed.toFixed(3)}`);
 test(() => {
   assert_true(elapsed > 0);
   assert_equals(subjects.length, 1000);
   for (const color of colors) assert_equals(color, "rgb(255, 0, 0)");
-}, `CP1_NESTED_DOUBLE_10_FLUSH_MS=${elapsed.toFixed(3)}; 1000 fresh subjects, 11 rules`);
+}, "CP1_NESTED_DOUBLE_10_FLUSH_MS; 1000 fresh subjects, 11 rules");
 </script>

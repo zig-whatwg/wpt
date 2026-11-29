@@ -5,6 +5,11 @@
 <script src="/resources/testharness.js"></script>
 <script src="/resources/testharnessreport.js"></script>
 <script>
+// Measured values go in the message, never the name (docs/lessons/testing-a-measured-number-in-a-subtest-name-makes-the-test-unverifiable.md).
+const msgs = new Map();
+add_result_callback(t => {
+  if (msgs.has(t.name)) t.message = (t.message ? t.message + '; ' : '') + msgs.get(t.name);
+});
 const properties = ['role', 'ariaAtomic', 'ariaBusy', 'ariaChecked', 'ariaCurrent',
   'ariaDisabled', 'ariaExpanded', 'ariaHidden', 'ariaLabel', 'ariaValueText'];
 const element = document.createElement('div');
@@ -20,6 +25,8 @@ const ariaDuration = performance.now() - start;
 const defineStart = performance.now();
 for (let i = 0; i < 1000; ++i) customElements.define('ac4-cost-' + i, class extends HTMLElement {});
 const defineDuration = performance.now() - defineStart;
-test(() => { assert_equals(length, 5000000); }, 'ARIA 10 attributes x 100000, ms=' + ariaDuration);
-test(() => { assert_equals(typeof customElements.get('ac4-cost-999'), 'function'); }, 'Define 1000 custom elements, ms=' + defineDuration);
+msgs.set('ARIA 10 attributes x 100000', 'ms=' + ariaDuration);
+test(() => { assert_equals(length, 5000000); }, 'ARIA 10 attributes x 100000');
+msgs.set('Define 1000 custom elements', 'ms=' + defineDuration);
+test(() => { assert_equals(typeof customElements.get('ac4-cost-999'), 'function'); }, 'Define 1000 custom elements');
 </script>

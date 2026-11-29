@@ -5,13 +5,19 @@
 <script src="/resources/testharness.js"></script>
 <script src="/resources/testharnessreport.js"></script>
 <script>
+// Measured values go in the message, never the name (docs/lessons/testing-a-measured-number-in-a-subtest-name-makes-the-test-unverifiable.md).
+const msgs = new Map();
+add_result_callback(t => {
+  if (msgs.has(t.name)) t.message = (t.message ? t.message + '; ' : '') + msgs.get(t.name);
+});
 let result;
 const start = performance.now();
 for (let i = 0; i < 10000; ++i) result = document.implementation.createHTMLDocument();
 const elapsed = performance.now() - start;
+msgs.set("dp1 createHTMLDocument x10000", "elapsed_ms=" + elapsed.toFixed(3));
 test(() => {
   assert_equals(result.documentElement.localName, "html");
   assert_equals(result.head.localName, "head");
   assert_equals(result.body.localName, "body");
-}, "dp1 createHTMLDocument x10000 elapsed_ms=" + elapsed.toFixed(3));
+}, "dp1 createHTMLDocument x10000");
 </script>

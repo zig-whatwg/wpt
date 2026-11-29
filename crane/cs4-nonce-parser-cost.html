@@ -10007,12 +10007,18 @@
 <span class="cs4-nonce" nonce="cs4-secret">n</span>
 <span class="cs4-nonce" nonce="cs4-secret">n</span>
 <script>
+// Measured values go in the message, never the name (docs/lessons/testing-a-measured-number-in-a-subtest-name-makes-the-test-unverifiable.md).
+const msgs = new Map();
+add_result_callback(t => {
+  if (msgs.has(t.name)) t.message = (t.message ? t.message + '; ' : '') + msgs.get(t.name);
+});
 const cs4NonceElapsed = performance.now() - cs4NonceStart;
+msgs.set('Nonce parser for 10000 elements', cs4NonceElapsed.toFixed(3) + ' ms');
 test(() => {
   const elements = document.querySelectorAll('span.cs4-nonce');
   assert_equals(elements.length, 10000);
   assert_equals(document.querySelectorAll('span[nonce="cs4-secret"]').length, 0);
   assert_equals(elements[0].nonce, 'cs4-secret');
   assert_equals(elements[9999].nonce, 'cs4-secret');
-}, 'Nonce parser: ' + cs4NonceElapsed.toFixed(3) + ' ms for 10000 elements');
+}, 'Nonce parser for 10000 elements');
 </script>

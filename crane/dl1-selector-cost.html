@@ -6,11 +6,17 @@
 <script src="/resources/testharnessreport.js"></script>
 <body><section id="root"></section>
 <script>
+// Measured values go in the message, never the name (docs/lessons/testing-a-measured-number-in-a-subtest-name-makes-the-test-unverifiable.md).
+const msgs = new Map();
+add_result_callback(t => {
+  if (msgs.has(t.name)) t.message = (t.message ? t.message + '; ' : '') + msgs.get(t.name);
+});
 root.innerHTML = '<div></div>'.repeat(10000);
 for (let i = 0; i < 10; i++) root.querySelectorAll(':modal, :open');
 let count = 0;
 const start = performance.now();
 for (let i = 0; i < 100; i++) count += root.querySelectorAll(':modal, :open').length;
 const elapsed = performance.now() - start;
-test(() => assert_equals(count, 0), `100 modal/open queries over 10000 ordinary elements: ${elapsed.toFixed(3)} ms`);
+msgs.set('100 modal/open queries over 10000 ordinary elements', `${elapsed.toFixed(3)} ms`);
+test(() => assert_equals(count, 0), '100 modal/open queries over 10000 ordinary elements');
 </script>

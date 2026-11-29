@@ -3,13 +3,19 @@
 <script src="/resources/testharness.js"></script>
 <script src="/resources/testharnessreport.js"></script>
 <script>
+// Measured values go in the message, never the name (docs/lessons/testing-a-measured-number-in-a-subtest-name-makes-the-test-unverifiable.md).
+const msgs = new Map();
+add_result_callback(t => {
+  if (msgs.has(t.name)) t.message = (t.message ? t.message + '; ' : '') + msgs.get(t.name);
+});
 {
   let last;
   const start = performance.now();
   for (let i = 0; i < 10000; ++i)
     last = document.createElementNS('http://www.w3.org/2000/svg', 'script');
   const elapsed = performance.now() - start;
+  msgs.set('CN SVG without nonces for 10000 elements', elapsed.toFixed(3) + ' ms');
   test(() => assert_equals(last.localName, 'script'),
-       'CN SVG without nonces: ' + elapsed.toFixed(3) + ' ms for 10000 elements');
+       'CN SVG without nonces for 10000 elements');
 }
 </script>

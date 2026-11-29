@@ -5,7 +5,12 @@
 <script src="/resources/testharnessreport.js"></script>
 <script>
 // Identical runner inputs before and after; measurements are in the result
-// name so the journal's subtest stream retains them without console parsing.
+// message so the journal's subtest stream retains them without console parsing.
+// Measured values go in the message, never the name (docs/lessons/testing-a-measured-number-in-a-subtest-name-makes-the-test-unverifiable.md).
+const msgs = new Map();
+add_result_callback(t => {
+  if (msgs.has(t.name)) t.message = (t.message ? t.message + '; ' : '') + msgs.get(t.name);
+});
 const parent = document.createElement('div');
 const child = document.createElement('span');
 const samples = [];
@@ -19,9 +24,10 @@ for (let sample = 0; sample < 12; sample++) {
   }
   if (sample > 0) samples.push(performance.now() - start);
 }
+msgs.set('No-definition DOM benchmark, 10000 operations/sample', 'ms=' + samples.join(','));
 test(() => {
   assert_equals(parent.childNodes.length, 0);
   assert_equals(child.parentNode, null);
   assert_false(child.hasAttribute('data-value'));
-}, 'No-definition DOM benchmark, 10000 operations/sample, ms=' + samples.join(','));
+}, 'No-definition DOM benchmark, 10000 operations/sample');
 </script>

@@ -7,8 +7,13 @@
 <body>
 <script>
 "use strict";
-// Identical inputs before and after; the times are in the result names, so
+// Identical inputs before and after; the times are in the result messages, so
 // the journal's subtest stream keeps them.
+// Measured values go in the message, never the name (docs/lessons/testing-a-measured-number-in-a-subtest-name-makes-the-test-unverifiable.md).
+const msgs = new Map();
+add_result_callback(t => {
+  if (msgs.has(t.name)) t.message = (t.message ? t.message + '; ' : '') + msgs.get(t.name);
+});
 function churn(label, make) {
   const parent = document.createElement("div");
   document.body.append(parent);
@@ -23,9 +28,10 @@ function churn(label, make) {
     for (const element of elements) element.remove();
   }
   const elapsed = performance.now() - start;
+  msgs.set(label + ": 100000 insertions and removals", elapsed.toFixed(3) + " ms");
   test(() => {
     assert_equals(parent.childNodes.length, 0);
-  }, label + ": 100000 insertions and removals: " + elapsed.toFixed(3) + " ms");
+  }, label + ": 100000 insertions and removals");
   parent.remove();
 }
 churn("No IDs", () => document.createElement("div"));
@@ -51,9 +57,10 @@ churn("Named forms", i => { const e = document.createElement("form"); e.name = "
     for (const root of subtrees) root.remove();
   }
   const elapsed = performance.now() - start;
+  msgs.set("Subtrees with IDs: 10000 subtree insertions and removals (100000 elements)", elapsed.toFixed(3) + " ms");
   test(() => {
     assert_equals(parent.childNodes.length, 0);
-  }, "Subtrees with IDs: 10000 subtree insertions and removals (100000 elements): " + elapsed.toFixed(3) + " ms");
+  }, "Subtrees with IDs: 10000 subtree insertions and removals (100000 elements)");
   parent.remove();
 }
 </script>

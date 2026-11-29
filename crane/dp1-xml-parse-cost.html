@@ -5,6 +5,11 @@
 <script src="/resources/testharness.js"></script>
 <script src="/resources/testharnessreport.js"></script>
 <script>
+// Measured values go in the message, never the name (docs/lessons/testing-a-measured-number-in-a-subtest-name-makes-the-test-unverifiable.md).
+const msgs = new Map();
+add_result_callback(t => {
+  if (msgs.has(t.name)) t.message = (t.message ? t.message + '; ' : '') + msgs.get(t.name);
+});
 const entry = '<entry a="value">' + "x".repeat(1000) + '</entry>';
 const entries = entry.repeat(1000);
 const input = '<root>' + entries + " ".repeat(1048576 - entries.length - 13) + '</root>';
@@ -13,9 +18,10 @@ let result;
 const start = performance.now();
 for (let i = 0; i < 20; ++i) result = parser.parseFromString(input, "text/xml");
 const elapsed = performance.now() - start;
+msgs.set("dp1 XML 1 MiB x20", "elapsed_ms=" + elapsed.toFixed(3));
 test(() => {
   assert_equals(input.length, 1048576);
   assert_equals(result.getElementsByTagName("entry").length, 1000);
   assert_equals(result.getElementsByTagName("parsererror").length, 0);
-}, "dp1 XML 1 MiB x20 elapsed_ms=" + elapsed.toFixed(3));
+}, "dp1 XML 1 MiB x20");
 </script>

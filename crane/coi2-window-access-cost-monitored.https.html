@@ -13,9 +13,14 @@
 // navigation parts their virtual browsing context groups (HTML "obtain a
 // browsing context to use for a navigation response" step 9.1), and from
 // then on every use below asks the access report check - the price a page
-// with no such split no longer pays. The subtest names carry the times; the
+// with no such split no longer pays. The subtest messages carry the times; the
 // assertions only keep the loops honest.
 setup({explicit_done: true});
+// Measured values go in the message, never the name (docs/lessons/testing-a-measured-number-in-a-subtest-name-makes-the-test-unverifiable.md).
+const msgs = new Map();
+add_result_callback(t => {
+  if (msgs.has(t.name)) t.message = (t.message ? t.message + '; ' : '') + msgs.get(t.name);
+});
 const N = 1000000;
 function time(f) {
   const start = performance.now();
@@ -31,9 +36,12 @@ addEventListener("message", e => {
   const [own, ownCount] = time(() => { let n = 0; for (let i = 0; i < N; ++i) if (window.self === window) ++n; return n; });
   const [attributes, attributeCount] = time(() => { let n = 0; for (let i = 0; i < N; ++i) if (w.self === w && !w.closed && w.length === 0) ++n; return n; });
   const [operation, operationCount] = time(() => { let n = 0; for (let i = 0; i < N; ++i) { w.blur(); ++n; } return n; });
-  test(() => assert_equals(ownCount, N), "monitored own window.self x" + N + ": " + own.toFixed(1) + " ms");
-  test(() => assert_equals(attributeCount, N), "monitored frame self+closed+length x" + N + ": " + attributes.toFixed(1) + " ms");
-  test(() => assert_equals(operationCount, N), "monitored frame blur() x" + N + ": " + operation.toFixed(1) + " ms");
+  msgs.set("monitored own window.self x" + N, own.toFixed(1) + " ms");
+  test(() => assert_equals(ownCount, N), "monitored own window.self x" + N);
+  msgs.set("monitored frame self+closed+length x" + N, attributes.toFixed(1) + " ms");
+  test(() => assert_equals(attributeCount, N), "monitored frame self+closed+length x" + N);
+  msgs.set("monitored frame blur() x" + N, operation.toFixed(1) + " ms");
+  test(() => assert_equals(operationCount, N), "monitored frame blur() x" + N);
   popup.close();
   done();
 });

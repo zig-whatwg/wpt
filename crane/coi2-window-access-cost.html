@@ -11,7 +11,12 @@
 // 7.1.3.3's access report check). This page times 1,000,000 such uses of a
 // same-origin frame's self, closed and length, and of its blur(), against
 // the page's own window.self, so a cost pair names the check's price. The
-// subtest names carry the times; the assertions only keep the loops honest.
+// subtest messages carry the times; the assertions only keep the loops honest.
+// Measured values go in the message, never the name (docs/lessons/testing-a-measured-number-in-a-subtest-name-makes-the-test-unverifiable.md).
+const msgs = new Map();
+add_result_callback(t => {
+  if (msgs.has(t.name)) t.message = (t.message ? t.message + '; ' : '') + msgs.get(t.name);
+});
 const N = 1000000;
 function time(f) {
   const start = performance.now();
@@ -24,7 +29,10 @@ const w = frame.contentWindow;
 const [own, ownCount] = time(() => { let n = 0; for (let i = 0; i < N; ++i) if (window.self === window) ++n; return n; });
 const [attributes, attributeCount] = time(() => { let n = 0; for (let i = 0; i < N; ++i) if (w.self === w && !w.closed && w.length === 0) ++n; return n; });
 const [operation, operationCount] = time(() => { let n = 0; for (let i = 0; i < N; ++i) { w.blur(); ++n; } return n; });
-test(() => assert_equals(ownCount, N), "own window.self x" + N + ": " + own.toFixed(1) + " ms");
-test(() => assert_equals(attributeCount, N), "frame self+closed+length x" + N + ": " + attributes.toFixed(1) + " ms");
-test(() => assert_equals(operationCount, N), "frame blur() x" + N + ": " + operation.toFixed(1) + " ms");
+msgs.set("own window.self x" + N, own.toFixed(1) + " ms");
+test(() => assert_equals(ownCount, N), "own window.self x" + N);
+msgs.set("frame self+closed+length x" + N, attributes.toFixed(1) + " ms");
+test(() => assert_equals(attributeCount, N), "frame self+closed+length x" + N);
+msgs.set("frame blur() x" + N, operation.toFixed(1) + " ms");
+test(() => assert_equals(operationCount, N), "frame blur() x" + N);
 </script>

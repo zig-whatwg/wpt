@@ -3,6 +3,11 @@
 <script nonce="cn" src="/resources/testharnessreport.js"></script>
 <body>
 <script nonce="cn">
+// Measured values go in the message, never the name (docs/lessons/testing-a-measured-number-in-a-subtest-name-makes-the-test-unverifiable.md).
+const msgs = new Map();
+add_result_callback(t => {
+  if (msgs.has(t.name)) t.message = (t.message ? t.message + '; ' : '') + msgs.get(t.name);
+});
 {
   const container = document.createElement('div');
   document.body.appendChild(container);
@@ -13,8 +18,9 @@
     container.appendChild(element);
   }
   const elapsed = performance.now() - start;
+  msgs.set('CN nonce insertion for 5000 elements', elapsed.toFixed(3) + ' ms');
   test(() => assert_equals(container.children.length, 5000),
-       'CN nonce insertion: ' + elapsed.toFixed(3) + ' ms for 5000 elements');
+       'CN nonce insertion for 5000 elements');
   container.remove();
 }
 </script>

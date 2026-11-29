@@ -8,6 +8,11 @@
 "use strict";
 // Review M1: one observation per tree, an untimed scaling diagnostic.
 // Construct source and elements outside the measured assignment/CSSOM read.
+// Measured values go in the message, never the name (docs/lessons/testing-a-measured-number-in-a-subtest-name-makes-the-test-unverifiable.md).
+const msgs = new Map();
+add_result_callback(t => {
+  if (msgs.has(t.name)) t.message = (t.message ? t.message + '; ' : '') + msgs.get(t.name);
+});
 function source(n) {
   const selectors = ["div", "li a", "a:hover"];
   return "@media all {" + Array.from({length: n}, (_, i) =>
@@ -22,10 +27,11 @@ const results = inputs.map(({n, text, style}) => {
   const ms = performance.now() - start;
   return {n, count, ms};
 });
+msgs.set("CP1_GROUP_PARSE_N1000_MS; N2000_MS; RATIO", `CP1_GROUP_PARSE_N1000_MS=${results[0].ms.toFixed(3)}; N2000_MS=${results[1].ms.toFixed(3)}; RATIO=${(results[1].ms / results[0].ms).toFixed(6)}`);
 test(() => {
   for (const result of results) {
     assert_equals(result.count, result.n);
     assert_greater_than(result.ms, 0);
   }
-}, `CP1_GROUP_PARSE_N1000_MS=${results[0].ms.toFixed(3)}; N2000_MS=${results[1].ms.toFixed(3)}; RATIO=${(results[1].ms / results[0].ms).toFixed(6)}`);
+}, "CP1_GROUP_PARSE_N1000_MS; N2000_MS; RATIO");
 </script>

@@ -2507,10 +2507,16 @@
 <section id="s2498"><p>A &amp; B <b>bold</b></p><form name="f48"><img id="i2498" name="n98"><input name="q"></form></section>
 <section id="s2499"><p>A &amp; B <b>bold</b></p><form name="f49"><img id="i2499" name="n99"><input name="q"></form></section>
 <script>
+// Measured values go in the message, never the name (docs/lessons/testing-a-measured-number-in-a-subtest-name-makes-the-test-unverifiable.md).
+const msgs = new Map();
+add_result_callback(t => {
+  if (msgs.has(t.name)) t.message = (t.message ? t.message + '; ' : '') + msgs.get(t.name);
+});
 const dx1Elapsed = performance.now() - dx1Start;
+msgs.set('Live parser with IDs and names for 2500 sections', dx1Elapsed.toFixed(3) + ' ms');
 test(() => {
   assert_equals(document.querySelectorAll('section').length, 2500);
   assert_equals(document.getElementById('s2499').localName, 'section');
   assert_equals(document.getElementById('i1234').localName, 'img');
-}, 'Live parser with IDs and names: ' + dx1Elapsed.toFixed(3) + ' ms for 2500 sections');
+}, 'Live parser with IDs and names for 2500 sections');
 </script>

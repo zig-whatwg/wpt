@@ -5,6 +5,11 @@
 <script src="/resources/testharness.js"></script>
 <script src="/resources/testharnessreport.js"></script>
 <script>
+// Measured values go in the message, never the name (docs/lessons/testing-a-measured-number-in-a-subtest-name-makes-the-test-unverifiable.md).
+const msgs = new Map();
+add_result_callback(t => {
+  if (msgs.has(t.name)) t.message = (t.message ? t.message + '; ' : '') + msgs.get(t.name);
+});
 (() => {
 const target = new EventTarget();
 const event = new Event("dr1");
@@ -15,10 +20,11 @@ const start = performance.now();
 for (let i = 0; i < 100000; ++i) target.dispatchEvent(event);
 const elapsed = performance.now() - start;
 target.removeEventListener("dr1", listener);
+msgs.set("Dispatch 100000 events", elapsed.toFixed(3) + " ms");
 test(() => {
   assert_equals(delivered, 100000);
   assert_equals(event.currentTarget, null);
   assert_equals(event.eventPhase, Event.NONE);
-}, "Dispatch 100000 events: " + elapsed.toFixed(3) + " ms");
+}, "Dispatch 100000 events");
 })();
 </script>

@@ -10,14 +10,20 @@
 "use strict";
 // Lane bfcache-a's cost page: every timer's run asks whether its window's
 // document is fully active. Identical inputs before and after; the times are
-// in the result names, so the journal's subtest stream keeps them.
+// in the result messages, so the journal's subtest stream keeps them.
+// Measured values go in the message, never the name (docs/lessons/testing-a-measured-number-in-a-subtest-name-makes-the-test-unverifiable.md).
+const msgs = new Map();
+add_result_callback(t => {
+  if (msgs.has(t.name)) t.message = (t.message ? t.message + '; ' : '') + msgs.get(t.name);
+});
 function timed(label, run) {
   promise_test(async () => {
     await run(200);
     const start = performance.now();
     const n = await run();
     const elapsed = performance.now() - start;
-    test(() => {}, label + ": " + n + " runs: " + elapsed.toFixed(3) + " ms");
+    msgs.set(label + ": " + n + " runs", elapsed.toFixed(3) + " ms");
+    test(() => {}, label + ": " + n + " runs");
   }, label + ": all ran");
 }
 
