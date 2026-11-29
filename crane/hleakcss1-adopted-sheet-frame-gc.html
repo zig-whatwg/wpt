@@ -1,0 +1,95 @@
+<!DOCTYPE html>
+<meta charset="utf-8">
+<title>A removed frame whose document adopted a constructed style sheet is collected</title>
+<link rel="help" href="https://drafts.csswg.org/cssom-1/#dom-documentorshadowroot-adoptedstylesheets">
+<link rel="help" href="https://webidl.spec.whatwg.org/#es-observable-array">
+<link rel="help" href="https://html.spec.whatwg.org/multipage/document-sequences.html#destroy-a-child-navigable">
+<script src="/resources/testharness.js"></script>
+<script src="/resources/testharnessreport.js"></script>
+<body>
+<script>
+// Lane hleakcss1. adoptedStyleSheets is an ObservableArray<CSSStyleSheet>,
+// whose backing list WebIDL keeps on the array's proxy handler
+// ([[ProxyHandler]].[[BackingList]]): the sheets live exactly as long as the
+// array. Crane's V8 adapter kept the list as strong engine handles, each
+// adopted sheet a root, and a sheet reaches its realm through its map: a
+// frame, popup or page that left a sheet adopted kept its realm until the
+// Browser's end (css/cssom/CSSStyleSheet-constructable*.html,
+// adoptedstylesheets-*.html, the css-module scripts that adopt their sheet:
+// one handle-gate object global per such array).
+//
+// The check: a WeakRef to the removed frame's WindowProxy, which only the
+// frame's realm keeps once the parent drops it, is cleared after
+// collections.
+
+function collect() {
+  if (self.TestUtils && TestUtils.gc) return TestUtils.gc();
+  let junk = [];
+  for (let i = 0; i < 300000; i++) junk.push({ i, s: "x" + i });
+  junk = null;
+  return Promise.resolve();
+}
+
+const turn = () => new Promise(resolve => setTimeout(resolve, 0));
+
+// Adds a frame, runs `script` in its realm, removes it and returns a
+// WeakRef to its WindowProxy - holding no other reference.
+function removedFrame(script) {
+  let frame = document.createElement("iframe");
+  document.body.append(frame);
+  let w = frame.contentWindow;
+  w.eval(script);
+  frame.remove();
+  frame = null;
+  const ref = new WeakRef(w);
+  w = null;
+  return ref;
+}
+
+async function expectCollected(ref) {
+  // The removal's detach, then collections - each in a task of its own, so
+  // the WeakRef's target is not kept for the job.
+  for (let i = 0; i < 6; i++) {
+    await turn();
+    await collect();
+  }
+  await turn();
+  assert_equals(ref.deref(), undefined, "the removed frame's WindowProxy was collected");
+}
+
+promise_test(async () => {
+  await expectCollected(removedFrame(
+    "document.adoptedStyleSheets = [new CSSStyleSheet()];"));
+}, "a removed frame whose document adopted a constructed sheet is collected once script lets it go");
+
+promise_test(async () => {
+  await expectCollected(removedFrame(
+    "document.body.attachShadow({ mode: 'open' }).adoptedStyleSheets.push(new CSSStyleSheet());"));
+}, "a removed frame whose shadow root adopted a constructed sheet is collected once script lets it go");
+
+promise_test(async () => {
+  // The control: the arrays made, and left empty.
+  await expectCollected(removedFrame(
+    "document.adoptedStyleSheets; document.body.attachShadow({ mode: 'open' }).adoptedStyleSheets;"));
+}, "a removed frame whose adoptedStyleSheets arrays stayed empty is collected once script lets it go (the control)");
+
+promise_test(async () => {
+  // While the array is reachable, its sheets stay - the very wrappers.
+  const host = document.createElement("div");
+  document.body.append(host);
+  let root = host.attachShadow({ mode: "open" });
+  const sheet = new CSSStyleSheet();
+  sheet.expando = "kept";
+  root.adoptedStyleSheets = [sheet];
+  const kept = root.adoptedStyleSheets;
+  host.remove();
+  root = null;
+  for (let i = 0; i < 3; i++) {
+    await turn();
+    await collect();
+  }
+  assert_equals(kept.length, 1);
+  assert_equals(kept[0], sheet);
+  assert_equals(kept[0].expando, "kept");
+}, "an adoptedStyleSheets array script keeps after its shadow root is dropped keeps its sheet");
+</script>
