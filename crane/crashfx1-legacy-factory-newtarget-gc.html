@@ -1,0 +1,42 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Legacy factory functions keep their element's wrapper when NewTarget's prototype read collects</title>
+<script src="/resources/testharness.js"></script>
+<script src="/resources/testharnessreport.js"></script>
+<body>
+<script>
+// Lane crashfx1. Image(), Audio() and Option() make their element, then take
+// NewTarget's prototype for it (WebIDL "internally create a new object
+// implementing the interface": ? Get(NewTarget, "prototype")). Here that read
+// is a Proxy trap that allocates far more than the young generation holds, so
+// garbage collections run between the element's wrapping and the factory's
+// next use of the wrapper. The factory must still return its element, with
+// NewTarget's prototype. (Crane's production runner crashed on an empty
+// wrapper handle there: crane/fx1-responsive-create-amplified-cost.html.)
+function collectingNewTarget(proto) {
+  const ring = [];
+  return new Proxy(function () {}, {
+    get(target, key, receiver) {
+      if (key === 'prototype') {
+        for (let i = 0; i < 60000; i++) ring[i & 63] = new Array(128);
+        return proto;
+      }
+      return Reflect.get(target, key, receiver);
+    },
+  });
+}
+
+for (const [factory, iface, localName] of [
+  [Image, HTMLImageElement, 'img'],
+  [Audio, HTMLAudioElement, 'audio'],
+  [Option, HTMLOptionElement, 'option'],
+]) {
+  test(() => {
+    const proto = Object.create(iface.prototype);
+    const made = Reflect.construct(factory, [], collectingNewTarget(proto));
+    assert_true(made instanceof iface, 'an instance of the interface');
+    assert_equals(Object.getPrototypeOf(made), proto, "NewTarget's prototype");
+    assert_equals(made.localName, localName);
+  }, `${factory.name}() whose NewTarget's prototype read collects returns its element with that prototype`);
+}
+</script>
