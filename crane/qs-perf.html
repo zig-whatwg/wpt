@@ -10,7 +10,7 @@
 // Timing page for lane selectors (not a conformance test): a 5,000-element
 // subtree, built once by innerHTML, and querySelectorAll for each selector
 // below, `rounds` times. The total and each selector's time are in the
-// subtest names; every subtest checks the match count, so a page that
+// subtest messages; every subtest checks the match count, so a page that
 // matches differently fails rather than reports a meaningless time.
 const rounds = 20;
 // 200 cards x 25 elements = 5,000 elements.
@@ -38,13 +38,21 @@ const results = selectors.map(([selector, expected]) => {
   if (selector.includes(':has(')) has += ms; else common += ms;
   return { selector, expected, count, ms };
 });
+// A measured value goes in the message, never the name (docs/lessons/testing-a-measured-number-in-a-subtest-name-makes-the-test-unverifiable.md).
+const costMessages = new Map();
+add_result_callback(t => {
+  if (costMessages.has(t.name)) t.message = (t.message ? t.message + '; ' : '') + costMessages.get(t.name);
+});
+costMessages.set('qs-perf common for ' + rounds + ' rounds of 18 selectors', common.toFixed(1) + ' ms');
 test(() => {
   for (const r of results) if (!r.selector.includes(':has(')) assert_equals(r.count, r.expected, r.selector);
-}, 'qs-perf common: ' + common.toFixed(1) + ' ms for ' + rounds + ' rounds of 18 selectors');
+}, 'qs-perf common for ' + rounds + ' rounds of 18 selectors');
+costMessages.set('qs-perf has for ' + rounds + ' rounds of 2 selectors', has.toFixed(1) + ' ms');
 test(() => {
   for (const r of results) if (r.selector.includes(':has(')) assert_equals(r.count, r.expected, r.selector);
-}, 'qs-perf has: ' + has.toFixed(1) + ' ms for ' + rounds + ' rounds of 2 selectors');
+}, 'qs-perf has for ' + rounds + ' rounds of 2 selectors');
 for (const r of results) {
-  test(() => { assert_equals(r.count, r.expected); }, 'qs-perf ' + r.selector + ': ' + r.ms.toFixed(1) + ' ms');
+  costMessages.set('qs-perf ' + r.selector, r.ms.toFixed(1) + ' ms');
+  test(() => { assert_equals(r.count, r.expected); }, 'qs-perf ' + r.selector);
 }
 </script>

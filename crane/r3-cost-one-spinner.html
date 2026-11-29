@@ -12,8 +12,13 @@
 // One running animation must move only its target's style: reading the
 // computed style of unanimated elements every frame stays as cheap as with
 // no animation at all (the style key is per target). Identical inputs before
-// and after; the time is in the result name.
+// and after; the time is in the result message.
 setup({ explicit_done: true });
+// A measured value goes in the message, never the name (docs/lessons/testing-a-measured-number-in-a-subtest-name-makes-the-test-unverifiable.md).
+const costMessages = new Map();
+add_result_callback(t => {
+  if (costMessages.has(t.name)) t.message = (t.message ? t.message + "; " : "") + costMessages.get(t.name);
+});
 const page = document.getElementById("page");
 const kinds = ["div", "span", "p", "a", "section"];
 const elements = [];
@@ -40,9 +45,10 @@ for (const e of elements) getComputedStyle(e).color;
     spent += performance.now() - start;
   }
   animation.cancel();
+  costMessages.set("60 frames of one running animation, 50 unanimated computed-style reads per frame", spent.toFixed(3) + " ms");
   test(() => {
     assert_equals(reads, 60 * sample.length);
-  }, "60 frames of one running animation, 50 unanimated computed-style reads per frame: " + spent.toFixed(3) + " ms");
+  }, "60 frames of one running animation, 50 unanimated computed-style reads per frame");
   done();
 })();
 </script>

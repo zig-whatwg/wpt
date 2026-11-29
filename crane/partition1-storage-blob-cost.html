@@ -9,8 +9,13 @@
 "use strict";
 // Lane partition1's cost page: identical inputs before and after keying Web
 // Storage and the blob URL store by storage key. The times are in the result
-// names, so the journal's subtest stream keeps them.
+// messages, so the journal's subtest stream keeps them.
 const COUNT = 10000;
+// A measured value goes in the message, never the name (docs/lessons/testing-a-measured-number-in-a-subtest-name-makes-the-test-unverifiable.md).
+const costMessages = new Map();
+add_result_callback(t => {
+  if (costMessages.has(t.name)) t.message = (t.message ? t.message + "; " : "") + costMessages.get(t.name);
+});
 
 function timed(label, body) {
   promise_test(async () => {
@@ -18,7 +23,8 @@ function timed(label, body) {
     const start = performance.now();
     body(COUNT);
     const elapsed = performance.now() - start;
-    test(() => {}, label + ": " + COUNT + ": " + elapsed.toFixed(3) + " ms");
+    costMessages.set(label + ": " + COUNT, elapsed.toFixed(3) + " ms");
+    test(() => {}, label + ": " + COUNT);
   }, label + ": ran");
 }
 

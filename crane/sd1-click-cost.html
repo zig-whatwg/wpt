@@ -10,6 +10,11 @@
 <body>
 <button id="direct">direct</button><button id="parent"><span id="nested">nested</span></button>
 <script>
+// A measured value goes in the message, never the name (docs/lessons/testing-a-measured-number-in-a-subtest-name-makes-the-test-unverifiable.md).
+const costMessages = new Map();
+add_result_callback(t => {
+  if (costMessages.has(t.name)) t.message = (t.message ? t.message + '; ' : '') + costMessages.get(t.name);
+});
 promise_test(async () => {
   const direct = document.getElementById('direct');
   const parent = document.getElementById('parent');
@@ -23,9 +28,10 @@ promise_test(async () => {
   const started = performance.now();
   await actions.send();
   const elapsed = performance.now() - started;
+  costMessages.set('SD1_CLICK_MS', `SD1_CLICK_MS=${elapsed.toFixed(3)}`);
   test(() => {
     assert_equals(clicks, 500);
     assert_equals(document.activeElement, parent);
-  }, `SD1_CLICK_MS=${elapsed.toFixed(3)}`);
+  }, 'SD1_CLICK_MS');
 }, '500 trusted clicks alternate direct and flat-tree ancestor focus');
 </script>

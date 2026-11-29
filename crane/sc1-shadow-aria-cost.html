@@ -6,6 +6,11 @@
 <script src="/resources/testharnessreport.js"></script>
 <body>
 <script>
+// A measured value goes in the message, never the name (docs/lessons/testing-a-measured-number-in-a-subtest-name-makes-the-test-unverifiable.md).
+const costMessages = new Map();
+add_result_callback(t => {
+  if (costMessages.has(t.name)) t.message = (t.message ? t.message + '; ' : '') + costMessages.get(t.name);
+});
 let callbacks = 0;
 customElements.define('sc1-cost-element', class extends HTMLElement {
   static observedAttributes = ['aria-label', 'aria-description'];
@@ -16,7 +21,8 @@ const ariaStart = performance.now();
 for (let i = 0; i < 10000; ++i)
   target.setAttribute(i % 2 ? 'aria-label' : 'aria-description', String(i));
 const ariaMs = performance.now() - ariaStart;
-test(() => assert_equals(callbacks, 10000), 'ARIA 10000 callbacks, ms=' + ariaMs);
+costMessages.set('ARIA 10000 callbacks', 'ms=' + ariaMs);
+test(() => assert_equals(callbacks, 10000), 'ARIA 10000 callbacks');
 
 const hosts = [];
 let matches = 0;
@@ -29,7 +35,8 @@ for (let i = 0; i < 10000; ++i) {
   if (root.querySelector('span') === root.firstChild) ++matches;
 }
 const shadowMs = performance.now() - shadowStart;
-test(() => assert_equals(matches, 10000), 'Shadow attach and query 10000, ms=' + shadowMs);
+costMessages.set('Shadow attach and query 10000', 'ms=' + shadowMs);
+test(() => assert_equals(matches, 10000), 'Shadow attach and query 10000');
 
 const first = document.body.appendChild(document.createElement('input'));
 const second = document.body.appendChild(document.createElement('input'));
@@ -41,6 +48,7 @@ for (let i = 0; i < 10000; ++i) {
   if (document.activeElement === input) ++focused;
 }
 const focusMs = performance.now() - focusStart;
-test(() => assert_equals(focused, 10000), 'Ordinary focus 10000, ms=' + focusMs);
+costMessages.set('Ordinary focus 10000', 'ms=' + focusMs);
+test(() => assert_equals(focused, 10000), 'Ordinary focus 10000');
 first.remove(); second.remove();
 </script>

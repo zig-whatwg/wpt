@@ -49,10 +49,17 @@ for (let i = 0; i < N; i++) {
 }
 const inPageMs = Date.now() - t0;
 
+// Registered after the trivial subtests, so it adds nothing to their run.
+// A measured value goes in the message, never the name (docs/lessons/testing-a-measured-number-in-a-subtest-name-makes-the-test-unverifiable.md).
+const costMessages = new Map();
+add_result_callback(t => {
+  if (costMessages.has(t.name)) t.message = (t.message ? t.message + "; " : "") + costMessages.get(t.name);
+});
+costMessages.set("N=" + N + ", in-page registration+run", inPageMs + "ms (" +
+   ((inPageMs * 1000) / N).toFixed(1) + " us/subtest)");
 test(function () {
   assert_equals(N, 1000);
-}, "N=" + N + ", in-page registration+run " + inPageMs + "ms (" +
-   ((inPageMs * 1000) / N).toFixed(1) + " us/subtest)");
+}, "N=" + N + ", in-page registration+run");
 </script>
 </body>
 </html>

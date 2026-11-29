@@ -1012,6 +1012,12 @@
 <div class="host"><template shadowrootmode="open"><p>shadow <slot></slot></p><b>x</b></template><span>light</span></div>
 <script>
 const p2Elapsed = performance.now() - p2Start;
+// A measured value goes in the message, never the name (docs/lessons/testing-a-measured-number-in-a-subtest-name-makes-the-test-unverifiable.md).
+const costMessages = new Map();
+add_result_callback(t => {
+  if (costMessages.has(t.name)) t.message = (t.message ? t.message + '; ' : '') + costMessages.get(t.name);
+});
+costMessages.set('Live parser for 1000 declarative shadow hosts', p2Elapsed.toFixed(3) + ' ms');
 test(() => {
   const hosts = document.querySelectorAll('.host');
   assert_equals(hosts.length, 1000);
@@ -1019,5 +1025,5 @@ test(() => {
   let slotted = 0;
   for (const host of hosts) if (host.shadowRoot && host.shadowRoot.querySelector('slot').assignedNodes().length === 1) slotted++;
   assert_equals(slotted, 1000);
-}, 'Live parser: ' + p2Elapsed.toFixed(3) + ' ms for 1000 declarative shadow hosts');
+}, 'Live parser for 1000 declarative shadow hosts');
 </script>

@@ -623,8 +623,14 @@
 </div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div>
 <script>
 const phElapsed = performance.now() - phStart;
+// A measured value goes in the message, never the name (docs/lessons/testing-a-measured-number-in-a-subtest-name-makes-the-test-unverifiable.md).
+const costMessages = new Map();
+add_result_callback(t => {
+  if (costMessages.has(t.name)) t.message = (t.message ? t.message + '; ' : '') + costMessages.get(t.name);
+});
+costMessages.set('Removal-heavy live parse for ' + phRemovals + ' removals', phElapsed.toFixed(3) + ' ms');
 test(() => {
   assert_equals(document.querySelectorAll('section').length, 500);
   assert_equals(phRemovals, 5 * (500 * 4 + 500 + 1));
-}, 'Removal-heavy live parse: ' + phElapsed.toFixed(3) + ' ms for ' + phRemovals + ' removals');
+}, 'Removal-heavy live parse for ' + phRemovals + ' removals');
 </script>

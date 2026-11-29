@@ -8,13 +8,19 @@
 const root = document.body.appendChild(document.createElement('section'));
 root.innerHTML = '<div class="item" data-item tabindex="-1"></div>'.repeat(10000);
 root.lastElementChild.focus();
+// A measured value goes in the message, never the name (docs/lessons/testing-a-measured-number-in-a-subtest-name-makes-the-test-unverifiable.md).
+const costMessages = new Map();
+add_result_callback(t => {
+  if (costMessages.has(t.name)) t.message = (t.message ? t.message + '; ' : '') + costMessages.get(t.name);
+});
 function measure(label, selector, expected, iterations = 100) {
   for (let warmup = 0; warmup < 5; ++warmup) root.querySelectorAll(selector);
   const started = performance.now();
   let count = 0;
   for (let iteration = 0; iteration < iterations; ++iteration) count += root.querySelectorAll(selector).length;
   const elapsed = performance.now() - started;
-  test(() => assert_equals(count, expected * iterations), `${label}: ${iterations} queries over 10000 elements: ${elapsed.toFixed(3)} ms`);
+  costMessages.set(`${label}: ${iterations} queries over 10000 elements`, `${elapsed.toFixed(3)} ms`);
+  test(() => assert_equals(count, expected * iterations), `${label}: ${iterations} queries over 10000 elements`);
 }
 measure('ordinary type', 'div', 10000);
 measure('ordinary attribute', '[data-item]', 10000);

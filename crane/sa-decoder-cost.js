@@ -25,6 +25,12 @@ if (params.has('small')) {
   decoded = decoder.decode(input);
 }
 const elapsed = performance.now() - start;
+// A measured value goes in the message, never the name (docs/lessons/testing-a-measured-number-in-a-subtest-name-makes-the-test-unverifiable.md).
+const costMessages = new Map();
+add_result_callback(t => {
+  if (costMessages.has(t.name)) t.message = (t.message ? t.message + '; ' : '') + costMessages.get(t.name);
+});
+costMessages.set('TextDecoder ' + label + (params.has('small') ? ' 30000 small decodes' : params.has('malformed') ? ' malformed' : ' valid') + ' for ' + (params.has('small') ? 3000000 : input.length) + ' bytes', elapsed.toFixed(3) + ' ms');
 test(() => {
   if (label === 'utf-8') {
     assert_true(decoded === 'A'.repeat(params.has('small') ? 100 : input.length), 'the complete ASCII output matches');
@@ -34,4 +40,4 @@ test(() => {
   } else {
     assert_true(decoded === '\u6c34A'.repeat(input.length / pattern.length), 'the complete decoded output matches');
   }
-}, 'TextDecoder ' + label + (params.has('small') ? ' 30000 small decodes' : params.has('malformed') ? ' malformed' : ' valid') + ': ' + elapsed.toFixed(3) + ' ms for ' + (params.has('small') ? 3000000 : input.length) + ' bytes');
+}, 'TextDecoder ' + label + (params.has('small') ? ' 30000 small decodes' : params.has('malformed') ? ' malformed' : ' valid') + ' for ' + (params.has('small') ? 3000000 : input.length) + ' bytes');

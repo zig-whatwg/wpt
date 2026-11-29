@@ -17,6 +17,11 @@ for (let i = 0; i < 1000; i++) {
 }
 document.body.append(paragraph);
 const selection = getSelection();
+// A measured value goes in the message, never the name (docs/lessons/testing-a-measured-number-in-a-subtest-name-makes-the-test-unverifiable.md).
+const costMessages = new Map();
+add_result_callback(t => {
+  if (costMessages.has(t.name)) t.message = (t.message ? t.message + '; ' : '') + costMessages.get(t.name);
+});
 for (const parentBoundary of [false, true]) {
   function move(i) {
     const index = i % 999;
@@ -28,9 +33,11 @@ for (const parentBoundary of [false, true]) {
   const start = performance.now();
   for (let i = 0; i < 100000; i++) move(i);
   const elapsed = performance.now() - start;
+  costMessages.set((parentBoundary ? 'Parent boundary' : 'Text boundary') +
+       ': 100000 collapse and character moves', elapsed.toFixed(3) + ' ms');
   test(() => assert_equals(selection.rangeCount, 1),
        (parentBoundary ? 'Parent boundary' : 'Text boundary') +
-       ': 100000 collapse and character moves: ' + elapsed.toFixed(3) + ' ms');
+       ': 100000 collapse and character moves');
 }
 selection.removeAllRanges();
 paragraph.remove();

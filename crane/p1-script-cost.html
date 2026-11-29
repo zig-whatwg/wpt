@@ -1207,8 +1207,14 @@
 <p>row 999</p><script>p1Inline++;</script>
 <script src="resources/p1-cost-script.js?i=999"></script>
 <script>
+// A measured value goes in the message, never the name (docs/lessons/testing-a-measured-number-in-a-subtest-name-makes-the-test-unverifiable.md).
+const costMessages = new Map();
+add_result_callback(t => {
+  if (costMessages.has(t.name)) t.message = (t.message ? t.message + "; " : "") + costMessages.get(t.name);
+});
+costMessages.set("every inline and external script ran in order", Math.round(performance.now() - p1Start) + " ms");
 test(() => {
   assert_equals(p1Inline, 1000);
   assert_equals(p1External, 200);
-}, "every inline and external script ran in order (" + Math.round(performance.now() - p1Start) + " ms)");
+}, "every inline and external script ran in order");
 </script>

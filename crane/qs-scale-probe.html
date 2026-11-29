@@ -9,7 +9,7 @@
 <script>
 // A scale probe, not a conformance test (lesson: a DOM evaluator needs a
 // scale probe). Each shape is timed at 1,250, 2,500, 5,000 and 10,000
-// elements; the growth per doubling is in the subtest names - about 2x is
+// elements; the growth per doubling is in the subtest messages - about 2x is
 // linear, about 4x quadratic. Every subtest checks its match count.
 const host = document.getElementById('probe-host');
 const sizes = [1250, 2500, 5000, 10000];
@@ -22,6 +22,11 @@ const shapes = [
   // Descendant combinator over a flat document.
   ['flat section p b', n => '<section><p><b></b></p></section>'.repeat(n / 3), 'section p b', n => n / 3],
 ];
+// A measured value goes in the message, never the name (docs/lessons/testing-a-measured-number-in-a-subtest-name-makes-the-test-unverifiable.md).
+const costMessages = new Map();
+add_result_callback(t => {
+  if (costMessages.has(t.name)) t.message = (t.message ? t.message + '; ' : '') + costMessages.get(t.name);
+});
 for (const [name, build, selector, expected] of shapes) {
   const times = [];
   let ok = true;
@@ -35,6 +40,7 @@ for (const [name, build, selector, expected] of shapes) {
   }
   host.innerHTML = '';
   const growth = times.slice(1).map((t, i) => (t / Math.max(times[i], 0.01)).toFixed(1) + 'x').join(' ');
-  test(() => { assert_true(ok, 'match counts'); }, name + ': ' + times.map(t => t.toFixed(1)).join(' / ') + ' ms, growth ' + growth);
+  costMessages.set(name, times.map(t => t.toFixed(1)).join(' / ') + ' ms, growth ' + growth);
+  test(() => { assert_true(ok, 'match counts'); }, name);
 }
 </script>

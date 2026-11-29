@@ -18,7 +18,7 @@
 //   classCached - 20 more `el.classList` reads of each (the grid's pattern:
 //                 58,137 cached reads, ~10 per object).
 // The sums over ROUNDS rounds are globals the console reads (psElapsed-style)
-// and are in the subtest names; every subtest passes when identity holds.
+// and are in the subtest messages; every subtest passes when identity holds.
 const ROUNDS = 10, N = 2000, REPEAT = 20;
 const host = document.getElementById('host');
 const t = { styleFirst: 0, styleCached: 0, classFirst: 0, classCached: 0 };
@@ -45,7 +45,13 @@ globalThis.styleFirst = t.styleFirst;
 globalThis.styleCached = t.styleCached;
 globalThis.classFirst = t.classFirst;
 globalThis.classCached = t.classCached;
+// A measured value goes in the message, never the name (docs/lessons/testing-a-measured-number-in-a-subtest-name-makes-the-test-unverifiable.md).
+const costMessages = new Map();
+add_result_callback(t => {
+  if (costMessages.has(t.name)) t.message = (t.message ? t.message + '; ' : '') + costMessages.get(t.name);
+});
 for (const [name, ms] of Object.entries(t)) {
-  test(() => { assert_true(same, 'every read is the same object'); }, name + ': ' + ms.toFixed(1) + ' ms for ' + ROUNDS + ' rounds');
+  costMessages.set(name + ' for ' + ROUNDS + ' rounds', ms.toFixed(1) + ' ms');
+  test(() => { assert_true(same, 'every read is the same object'); }, name + ' for ' + ROUNDS + ' rounds');
 }
 </script>

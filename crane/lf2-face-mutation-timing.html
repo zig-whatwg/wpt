@@ -37,13 +37,19 @@ function appendWithId() {
     document.body.appendChild(div).remove();
   }
 }
+// A measured value goes in the message, never the name (docs/lessons/testing-a-measured-number-in-a-subtest-name-makes-the-test-unverifiable.md).
+const costMessages = new Map();
+add_result_callback(t => {
+  if (costMessages.has(t.name)) t.message = (t.message ? t.message + '; ' : '') + costMessages.get(t.name);
+});
 function phase(label) {
   const a = time(appendRemove);
   const b = time(setId);
   const c = time(appendWithId);
+  costMessages.set(`${label} (${OPS} each, ${SIZE}-element document)`, `appendChild+remove ${a.toFixed(1)} ms, setAttribute('id') ${b.toFixed(1)} ms, append with id ${c.toFixed(1)} ms`);
   test(() => {
     assert_equals(document.body.children.length >= 2, true);
-  }, `${label}: appendChild+remove ${a.toFixed(1)} ms, setAttribute('id') ${b.toFixed(1)} ms, append with id ${c.toFixed(1)} ms (${OPS} each, ${SIZE}-element document)`);
+  }, `${label} (${OPS} each, ${SIZE}-element document)`);
 }
 
 phase('no definition');

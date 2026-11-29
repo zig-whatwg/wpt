@@ -14,8 +14,14 @@ for (let i = 0; i < 1000; ++i) {
   serialized = host.innerHTML;
 }
 const elapsed = performance.now() - start;
+// A measured value goes in the message, never the name (docs/lessons/testing-a-measured-number-in-a-subtest-name-makes-the-test-unverifiable.md).
+const costMessages = new Map();
+add_result_callback(t => {
+  if (costMessages.has(t.name)) t.message = (t.message ? t.message + "; " : "") + costMessages.get(t.name);
+});
+costMessages.set("san2 innerHTML 1000 fragments", "elapsed_ms=" + elapsed.toFixed(3));
 test(() => {
   assert_equals(serialized, markup);
   assert_equals(host.querySelectorAll("li").length, 2);
-}, "san2 innerHTML 1000 fragments elapsed_ms=" + elapsed.toFixed(3));
+}, "san2 innerHTML 1000 fragments");
 </script>

@@ -9,6 +9,11 @@
 <body>
 <script>
 setup({explicit_done: true});
+// A measured value goes in the message, never the name (docs/lessons/testing-a-measured-number-in-a-subtest-name-makes-the-test-unverifiable.md).
+const costMessages = new Map();
+add_result_callback(t => {
+  if (costMessages.has(t.name)) t.message = (t.message ? t.message + "; " : "") + costMessages.get(t.name);
+});
 (async () => {
   // Each navigable permits 200 history updates per ten-second interval.
   // Prepare and remove one fresh frame outside each timed interval, so the
@@ -45,11 +50,12 @@ setup({explicit_done: true});
     const elapsed = durations.reduce((sum, value) => sum + value, 0);
     const sorted = durations.slice().sort((a, b) => a - b);
     const median = (sorted[49] + sorted[50]) / 2;
+    costMessages.set("Fragment navigation " + (listener ? "listener" : "no listener") + " for 10000 updates",
+      elapsed.toFixed(3) + " ms; batch median " + median.toFixed(3) + " ms");
     test(() => {
       assert_equals(completed, 10000, "every fragment assignment was verified");
       if (listener) assert_equals(seen, 10000, "every navigation fires an event");
-    }, "Fragment navigation " + (listener ? "listener" : "no listener") + ": " +
-      elapsed.toFixed(3) + " ms for 10000 updates; batch median " + median.toFixed(3) + " ms");
+    }, "Fragment navigation " + (listener ? "listener" : "no listener") + " for 10000 updates");
   } catch (error) {
     test(() => { throw error; }, "Fragment navigation setup and execution");
   } finally {

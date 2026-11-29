@@ -14,10 +14,16 @@ for (let i = 0; i < 1000; ++i) {
   img.srcset = '/images/green.png 1x, /images/blue.png 2x';
   images.push(img);
 }
+// A measured value goes in the message, never the name (docs/lessons/testing-a-measured-number-in-a-subtest-name-makes-the-test-unverifiable.md).
+const costMessages = new Map();
+add_result_callback(t => {
+  if (costMessages.has(t.name)) t.message = (t.message ? t.message + '; ' : '') + costMessages.get(t.name);
+});
 queueMicrotask(() => {
   const elapsed = performance.now() - started;
+  costMessages.set('Responsive updates for 1000 images', elapsed.toFixed(3) + ' ms');
   test(() => assert_equals(images.length, 1000),
-       'Responsive updates: ' + elapsed.toFixed(3) + ' ms for 1000 images');
+       'Responsive updates for 1000 images');
   done();
 });
 </script>

@@ -6,6 +6,11 @@
 <script src="/resources/testharnessreport.js"></script>
 <body>
 <script>
+// A measured value goes in the message, never the name (docs/lessons/testing-a-measured-number-in-a-subtest-name-makes-the-test-unverifiable.md).
+const costMessages = new Map();
+add_result_callback(t => {
+  if (costMessages.has(t.name)) t.message = (t.message ? t.message + '; ' : '') + costMessages.get(t.name);
+});
 promise_test(async t => {
   window.sc2InlineCount = 0;
   const inlineStart = performance.now();
@@ -32,10 +37,11 @@ promise_test(async t => {
   const externalMs = performance.now() - externalStart;
   for (const script of scripts) script.remove();
   assert_equals(window.sc2ExternalCount, 200);
+  costMessages.set('SC2_COST', 'inline_ms=' + inlineMs + ' external_ms=' + externalMs);
   test(() => {
     assert_equals(window.sc2InlineCount, 1000);
     assert_equals(window.sc2ExternalCount, 200);
-  }, 'SC2_COST inline_ms=' + inlineMs + ' external_ms=' + externalMs);
+  }, 'SC2_COST');
   console.log('SC2_COST inline_ms=' + inlineMs + ' external_ms=' + externalMs);
 }, 'All inserted inline and external scripts execute exactly once');
 </script>

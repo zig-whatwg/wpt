@@ -6,6 +6,11 @@
 <script src="/resources/testharnessreport.js"></script>
 <body>
 <script>
+// A measured value goes in the message, never the name (docs/lessons/testing-a-measured-number-in-a-subtest-name-makes-the-test-unverifiable.md).
+const costMessages = new Map();
+add_result_callback(t => {
+  if (costMessages.has(t.name)) t.message = (t.message ? t.message + "; " : "") + costMessages.get(t.name);
+});
 promise_test(async () => {
   const start = performance.now();
   for (let i = 0; i < 100; ++i) {
@@ -18,6 +23,7 @@ promise_test(async () => {
     iframe.remove();
   }
   const elapsed = performance.now() - start;
-  test(() => assert_greater_than_equal(elapsed, 0), "MX2 srcdoc100 elapsed_ms=" + elapsed);
+  costMessages.set("MX2 srcdoc100", "elapsed_ms=" + elapsed);
+  test(() => assert_greater_than_equal(elapsed, 0), "MX2 srcdoc100");
 }, "Create and remove 100 srcdoc frames");
 </script>

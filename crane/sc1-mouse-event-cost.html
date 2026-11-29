@@ -14,5 +14,11 @@ sc1Count = 0;
 const sc1Start = performance.now();
 for (let i = 0; i < 100000; ++i) sc1Target.dispatchEvent(new MouseEvent('mousemove', sc1Init));
 const sc1Elapsed = performance.now() - sc1Start;
-test(() => assert_equals(sc1Count, 100000), `MouseEvent 100000 construction/dispatch ms=${sc1Elapsed.toFixed(3)}`);
+// A measured value goes in the message, never the name (docs/lessons/testing-a-measured-number-in-a-subtest-name-makes-the-test-unverifiable.md).
+const costMessages = new Map();
+add_result_callback(t => {
+  if (costMessages.has(t.name)) t.message = (t.message ? t.message + '; ' : '') + costMessages.get(t.name);
+});
+costMessages.set(`MouseEvent 100000 construction/dispatch`, `ms=${sc1Elapsed.toFixed(3)}`);
+test(() => assert_equals(sc1Count, 100000), `MouseEvent 100000 construction/dispatch`);
 </script>
