@@ -1,0 +1,91 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>The outstanding rejected promises weak set holds nothing (lane rejprom1)</title>
+<link rel="help" href="https://html.spec.whatwg.org/multipage/webappapis.html#outstanding-rejected-promises-weak-set">
+<script src="/resources/testharness.js"></script>
+<script src="/resources/testharnessreport.js"></script>
+<script src="/common/gc.js"></script>
+<body>
+<script>
+'use strict';
+// HTML 8.1.4.7: a global's "outstanding rejected promises weak set ... must
+// not create strong references to any of its members". Chrome 157, Firefox
+// 161 and Safari 27.0.1 collect every case below (lane rejprom1's probe,
+// 2026-11-30); Crane held the set strongly before.
+setup({ allow_uncaught_exception: true });
+
+async function collectUntil(cond, rounds = 20) {
+  for (let i = 0; i < rounds && !cond(); i++) {
+    await garbageCollect();
+    await new Promise(r => step_timeout(r, 20));
+  }
+}
+
+promise_test(async t => {
+  let seen = 0, collected = 0;
+  const registry = new FinalizationRegistry(() => { collected++; });
+  const onU = e => { if (e.reason && e.reason.tag === 'weak') { seen++; e.preventDefault(); } };
+  addEventListener('unhandledrejection', onU);
+  t.add_cleanup(() => removeEventListener('unhandledrejection', onU));
+  (() => { for (let i = 0; i < 50; i++) registry.register(Promise.reject({ tag: 'weak', i }), i); })();
+  await new Promise(r => step_timeout(r, 50));
+  assert_equals(seen, 50, 'each rejection reported');
+  await collectUntil(() => collected === 50);
+  assert_equals(collected, 50, 'reported promises nothing else holds are collected');
+}, 'reported unhandled rejections nothing holds are collected: the set holds no promise');
+
+promise_test(async t => {
+  let collected = false, seen = false;
+  const registry = new FinalizationRegistry(() => { collected = true; });
+  const onU = e => { if (e.reason && e.reason.crossRealmTag === 1) { seen = true; e.preventDefault(); } };
+  addEventListener('unhandledrejection', onU);
+  t.add_cleanup(() => removeEventListener('unhandledrejection', onU));
+  let frame = document.createElement('iframe');
+  document.body.append(frame);
+  (() => {
+    const w = frame.contentWindow;
+    w.eval('globalThis.marker = {}');
+    registry.register(w.marker, 'marker');
+    const reason = w.eval('const e = new Error("frame reason"); e.crossRealmTag = 1; e');
+    Promise.reject(reason);
+  })();
+  await new Promise(r => step_timeout(r, 50));
+  assert_true(seen, 'the rejection was reported at this global');
+  frame.remove();
+  frame = null;
+  await collectUntil(() => collected);
+  assert_true(collected, "the removed frame's global is collected");
+}, "a removed frame whose Error is the reason of a rejection reported here is collected: the set roots no realm");
+
+promise_test(async t => {
+  const reason = { why: 'b' };
+  const log = [];
+  let p;
+  const onU = e => { if (e.promise === p) { e.preventDefault(); log.push('unhandledrejection'); } };
+  const onR = e => { if (e.promise === p) log.push(`rejectionhandled ${e.reason === reason} ${e.cancelable}`); };
+  addEventListener('unhandledrejection', onU);
+  addEventListener('rejectionhandled', onR);
+  t.add_cleanup(() => { removeEventListener('unhandledrejection', onU); removeEventListener('rejectionhandled', onR); });
+  p = Promise.reject(reason);
+  await new Promise(r => step_timeout(r, 30));
+  // The reason is reachable through its promise alone while collections run.
+  await garbageCollect();
+  p.catch(() => log.push('catch-reaction'));
+  log.push('after-catch-sync');
+  await new Promise(r => step_timeout(r, 50));
+  assert_array_equals(log, ['unhandledrejection', 'after-catch-sync', 'catch-reaction', 'rejectionhandled true false']);
+}, 'a rejection handled after its report and a collection gets rejectionhandled in a later task, with its reason');
+
+promise_test(async t => {
+  const log = [];
+  let p;
+  const onU = e => { if (e.promise === p) { e.preventDefault(); log.push('unhandledrejection'); p.catch(() => {}); } };
+  const onR = e => { if (e.promise === p) log.push('rejectionhandled'); };
+  addEventListener('unhandledrejection', onU);
+  addEventListener('rejectionhandled', onR);
+  t.add_cleanup(() => { removeEventListener('unhandledrejection', onU); removeEventListener('rejectionhandled', onR); });
+  p = Promise.reject('c');
+  await new Promise(r => step_timeout(r, 50));
+  assert_array_equals(log, ['unhandledrejection']);
+}, 'a rejection handled in its unhandledrejection listener gets no rejectionhandled');
+</script>
