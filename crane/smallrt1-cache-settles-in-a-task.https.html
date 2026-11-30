@@ -1,0 +1,81 @@
+<!doctype html>
+<meta charset=utf-8>
+<title>Cache API: every Cache and CacheStorage promise settles from a task, but for the browsers' early answers</title>
+<script src="/resources/testharness.js"></script>
+<script src="/resources/testharnessreport.js"></script>
+<body>
+<script>
+// Service Workers 5.4/5.5: each Cache member runs its work in parallel and
+// settles its promise from a task queued on the DOM manipulation task source;
+// CacheStorage's members settle from their in-parallel steps. Probed
+// 2026-11-30 (lane smallrt1) in Chrome 157, Firefox 161 and Safari 27:
+// every Cache and CacheStorage member settles in a LATER task in all three,
+// with these exceptions ("in the call": a reaction registered on the returned
+// promise runs before a microtask queued after it):
+//
+//                                       Chrome       Firefox      Safari
+//   matchAll/keys/delete(non-GET)       in the call  later        in the call
+//   match(non-GET), caches.match(...)   in the call  later        later
+//   addAll([])                          in the call  in the call  later
+//
+// The last test expects each row's majority: golden rule 2, the user's ruling
+// smallrt1-2.
+async function settles(make) {
+  const order = [];
+  const p = make();
+  let settled = false;
+  p.then(() => { settled = true; order.push('p'); }, () => { settled = true; order.push('p'); });
+  queueMicrotask(() => order.push('m'));
+  let chain = Promise.resolve();
+  for (let i = 0; i < 200; i++) chain = chain.then(() => {});
+  await chain;
+  const kind = order[0] === 'p' ? 'in-call' : settled ? 'same-task' : 'task';
+  await p.catch(() => {});
+  return kind;
+}
+
+promise_test(async t => {
+  for (const name of await caches.keys()) await caches.delete(name);
+  t.add_cleanup(() => caches.delete('smallrt1'));
+  assert_equals(await settles(() => caches.open('smallrt1')), 'task', 'open() of a new cache');
+  assert_equals(await settles(() => caches.open('smallrt1')), 'task', 'open() of an existing cache');
+  assert_equals(await settles(() => caches.has('smallrt1')), 'task', 'has()');
+  assert_equals(await settles(() => caches.keys()), 'task', 'keys()');
+  await (await caches.open('smallrt1')).put('r.txt', new Response('r'));
+  assert_equals(await settles(() => caches.match('r.txt')), 'task', 'match(), a hit');
+  assert_equals(await settles(() => caches.match('zz.txt')), 'task', 'match(), a miss');
+  assert_equals(await settles(() => caches.match('r.txt', { cacheName: 'smallrt1' })), 'task', 'match() with cacheName');
+  assert_equals(await settles(() => caches.match('r.txt', { cacheName: 'nope' })), 'task', 'match() with no such cacheName');
+  assert_equals(await settles(() => caches.delete('smallrt1')), 'task', 'delete()');
+}, 'every CacheStorage member settles in a later task');
+
+promise_test(async t => {
+  t.add_cleanup(() => caches.delete('smallrt1-c'));
+  const cache = await caches.open('smallrt1-c');
+  assert_equals(await settles(() => cache.put('r.txt', new Response('r'))), 'task', 'put() with a body');
+  assert_equals(await settles(() => cache.put('n.txt', new Response(null))), 'task', 'put() with no body');
+  assert_equals(await settles(() => cache.match('r.txt')), 'task', 'match(), a hit');
+  assert_equals(await settles(() => cache.match('zz.txt')), 'task', 'match(), a miss');
+  assert_equals(await settles(() => cache.matchAll()), 'task', 'matchAll()');
+  assert_equals(await settles(() => cache.keys()), 'task', 'keys()');
+  assert_equals(await settles(() => cache.delete('zz.txt')), 'task', 'delete(), a miss');
+  assert_equals(await settles(() => cache.delete('n.txt')), 'task', 'delete(), a hit');
+  assert_equals(await settles(() => cache.add('/resources/testharness.js')), 'task', 'add()');
+}, 'every Cache member settles in a later task');
+
+const post = (url) => new Request(url, { method: 'POST' });
+
+promise_test(async t => {
+  t.add_cleanup(() => caches.delete('smallrt1-e'));
+  const cache = await caches.open('smallrt1-e');
+  await cache.put('r.txt', new Response('r'));
+  assert_equals(await settles(() => cache.matchAll(post('r.txt'))), 'in-call', 'matchAll() of a non-GET Request');
+  assert_equals(await settles(() => cache.keys(post('r.txt'))), 'in-call', 'keys() of a non-GET Request');
+  assert_equals(await settles(() => cache.delete(post('r.txt'))), 'in-call', 'delete() of a non-GET Request');
+  assert_equals(await settles(() => cache.match(post('r.txt'))), 'task', 'match() of a non-GET Request');
+  assert_equals(await settles(() => caches.match(post('r.txt'))), 'task', 'CacheStorage match() of a non-GET Request');
+  assert_equals(await settles(() => caches.match(post('r.txt'), { cacheName: 'smallrt1-e' })), 'task', 'CacheStorage match() of a non-GET Request, cacheName');
+  assert_equals(await settles(() => cache.addAll([])), 'in-call', 'addAll([])');
+}, 'the early answers settle as the browsers\' majority does');
+
+</script>
