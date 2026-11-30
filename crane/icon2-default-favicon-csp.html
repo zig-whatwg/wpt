@@ -1,0 +1,28 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="img-src 'none'">
+<title>A default /favicon.ico that CSP blocks is checked silently</title>
+<link rel="help" href="https://html.spec.whatwg.org/multipage/links.html#rel-icon">
+<link rel="help" href="https://w3c.github.io/webappsec-csp/#should-block-request">
+<script src="/resources/testharness.js"></script>
+<script src="/resources/testharnessreport.js"></script>
+<script>
+// Lane icon2, the user's ruling icon2-13 (src/html/icon_loading.zig): as
+// Chrome (Blink Document::DefaultFaviconAllowedByCSP, kSuppressReporting,
+// crbug.com/820846), a default /favicon.ico that CSP blocks is checked
+// silently: no securitypolicyviolation and no report. An <img> the page adds
+// after the idle point still reports (the listener works).
+const seen = [];
+document.addEventListener('securitypolicyviolation', e => seen.push(new URL(e.blockedURI, location.href).pathname));
+promise_test(async t => {
+  await new Promise(resolve => window.addEventListener('load', resolve));
+  await new Promise(resolve => requestIdleCallback(resolve));
+  await new Promise(resolve => t.step_timeout(resolve, 200));
+  const img = document.createElement('img');
+  const blocked = new Promise(resolve => document.addEventListener('securitypolicyviolation', resolve, { once: true }));
+  img.src = '/images/green.png';
+  document.body.append(img);
+  await blocked;
+  assert_array_equals(seen, ['/images/green.png'], 'only the page\'s own img reports');
+}, 'a CSP-blocked default /favicon.ico fires no securitypolicyviolation; the page\'s img does');
+</script>

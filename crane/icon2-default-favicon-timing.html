@@ -1,0 +1,28 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>The default /favicon.ico makes no resource timing entry</title>
+<link rel="help" href="https://html.spec.whatwg.org/multipage/links.html#rel-icon">
+<link rel="help" href="https://fetch.spec.whatwg.org/#fetch-finale">
+<script src="/resources/testharness.js"></script>
+<script src="/resources/testharnessreport.js"></script>
+<script>
+// Lane icon2, the user's ruling icon2-12 (src/html/icon_loading.zig): the
+// default /favicon.ico's request has no initiator type, so Fetch's "fetch
+// response handover" marks no resource timing for it (the spec). The page
+// declares no icon, so a top-level HTTP(S) document still fetches /favicon.ico
+// at the first idle point after load; its entry would land by the time an idle
+// callback after load and a fetch of the page's own have finished.
+function entriesFor(path) {
+  return performance.getEntriesByType('resource').filter(e => new URL(e.name).pathname === path);
+}
+promise_test(async t => {
+  await new Promise(resolve => window.addEventListener('load', resolve));
+  await new Promise(resolve => requestIdleCallback(resolve));
+  await new Promise(resolve => t.step_timeout(resolve, 200));
+  // The page's own fetch gets its entry: resource timing works here.
+  await fetch('/common/blank.html').then(r => r.text());
+  await new Promise(resolve => t.step_timeout(resolve, 50));
+  assert_equals(entriesFor('/common/blank.html').length, 1, 'the page fetch has its entry');
+  assert_equals(entriesFor('/favicon.ico').length, 0, 'the default /favicon.ico has none');
+}, 'the default /favicon.ico, fetched after load, makes no resource timing entry');
+</script>
