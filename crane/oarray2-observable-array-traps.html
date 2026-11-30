@@ -1,0 +1,142 @@
+<!DOCTYPE html>
+<meta charset="utf-8">
+<title>adoptedStyleSheets through every WebIDL observable array trap</title>
+<link rel="help" href="https://webidl.spec.whatwg.org/#es-observable-array">
+<link rel="help" href="https://drafts.csswg.org/cssom-1/#dom-documentorshadowroot-adoptedstylesheets">
+<script src="/resources/testharness.js"></script>
+<script src="/resources/testharnessreport.js"></script>
+<body>
+<div id="host"></div>
+<script>
+// Lane oarray2 (queue 67). An observable array exotic object is a Proxy whose
+// handler - a null-prototype object - has the eight traps WebIDL 3.10
+// defines: defineProperty, deleteProperty, get, getOwnPropertyDescriptor,
+// has, ownKeys, preventExtensions and set. Crane's had no has,
+// defineProperty or preventExtensions trap (Array.prototype.map over
+// adoptedStyleSheets skipped every sheet), a fake descriptor for every key,
+// and an Object.prototype handler.
+"use strict";
+const sheets = [0, 1, 2].map(() => new CSSStyleSheet());
+const ids = (array) => { const r = []; for (let i = 0; i < array.length; i++) r.push(sheets.indexOf(array[i])); return r.join(); };
+const fresh = () => { const root = document.createElement("div").attachShadow({ mode: "open" }); return root.adoptedStyleSheets; };
+
+test(() => {
+  const a = fresh();
+  a.push(sheets[0], sheets[1], sheets[2]);
+  assert_true(0 in a, "0 in");
+  assert_false(3 in a, "3 in");
+  assert_true("length" in a, "length in");
+  assert_false("01" in a, "'01' is no array index");
+  assert_array_equals(a.map((s) => sheets.indexOf(s)), [0, 1, 2], "map");
+  assert_equals(a.filter((s) => s !== sheets[1]).length, 2, "filter");
+  assert_equals(a.indexOf(sheets[2]), 2, "indexOf");
+  a.reverse();
+  assert_equals(ids(a), "2,1,0", "reverse");
+  a.sort((x, y) => sheets.indexOf(x) - sheets.indexOf(y));
+  assert_equals(ids(a), "0,1,2", "sort");
+  assert_array_equals(a.splice(1, 1), [sheets[1]], "splice's result");
+  assert_equals(ids(a), "0,2", "after splice");
+}, "has: Array.prototype methods see every element");
+
+test(() => {
+  const a = fresh();
+  a.push(sheets[0]);
+  const length = Object.getOwnPropertyDescriptor(a, "length");
+  assert_equals(length.value, 1);
+  assert_false(length.configurable, "length configurable");
+  assert_false(length.enumerable, "length enumerable");
+  assert_true(length.writable, "length writable");
+  const index = Object.getOwnPropertyDescriptor(a, 0);
+  assert_equals(index.value, sheets[0]);
+  assert_true(index.configurable && index.enumerable && index.writable, "an index is configurable, enumerable and writable");
+  assert_equals(Object.getOwnPropertyDescriptor(a, 1), undefined, "past the length");
+  assert_equals(Object.getOwnPropertyDescriptor(a, "push"), undefined, "an inherited method");
+  assert_array_equals(Object.keys(a), ["0"], "Object.keys");
+}, "getOwnPropertyDescriptor: length non-configurable, indices configurable, nothing made up");
+
+test(() => {
+  const a = fresh();
+  Object.defineProperty(a, 0, { value: sheets[1] });
+  assert_equals(ids(a), "1", "an index's value appends at the length");
+  assert_false(Reflect.defineProperty(a, 2, { value: sheets[0] }), "past the length");
+  assert_false(Reflect.defineProperty(a, 0, { value: sheets[0], enumerable: false }), "a non-enumerable index");
+  assert_true(Reflect.defineProperty(a, 0, {}), "no value");
+  assert_throws_js(TypeError, () => Object.defineProperty(a, 0, { value: {} }), "a value that is no CSSStyleSheet");
+  assert_false(Reflect.defineProperty(a, "length", { configurable: true }), "a configurable length");
+  assert_true(Reflect.defineProperty(a, "length", { value: 0 }), "a shorter length");
+  assert_equals(a.length, 0);
+  Object.defineProperty(a, "hidden", { value: 1 });
+  assert_array_equals(Object.getOwnPropertyNames(a), ["length", "hidden"], "another key is the target's");
+}, "defineProperty: indices and length keep their shape, other keys are the target's");
+
+test(() => {
+  const a = fresh();
+  assert_throws_js(TypeError, () => Object.preventExtensions(a));
+  assert_false(Reflect.preventExtensions(a));
+  assert_true(Object.isExtensible(a));
+  a.push(sheets[0]);
+  assert_equals(Object.getOwnPropertyDescriptor(a, 0).value, sheets[0]);
+}, "preventExtensions answers false");
+
+test(() => {
+  const a = fresh();
+  a.push(sheets[0], sheets[1], sheets[2]);
+  a.length = "2";
+  assert_equals(ids(a), "0,1", "a string length");
+  let calls = 0;
+  a.length = { valueOf() { calls++; return 1; } };
+  assert_equals(calls, 2, "ToUint32 then ToNumber");
+  assert_equals(ids(a), "0");
+  for (const bad of [1.5, -1, "x"]) assert_throws_js(RangeError, () => { a.length = bad; }, String(bad));
+  assert_throws_js(TypeError, () => { a.length = 5; }, "longer, in strict code");
+  assert_false(Reflect.deleteProperty(a, 5), "an index past the end");
+  assert_throws_js(TypeError, () => { delete a[5]; }, "the same in strict code");
+  assert_throws_js(TypeError, () => { delete a.length; });
+}, "set the length: ToUint32, ToNumber, RangeError; only shorter");
+
+test(() => {
+  const a = fresh();
+  let seen = null;
+  Object.defineProperty(Array.prototype, "oarray2Accessor", { configurable: true, get() { return this; }, set(v) { seen = this; } });
+  try {
+    assert_equals(a.oarray2Accessor, a, "a getter's this");
+    a.oarray2Accessor = 1;
+    assert_equals(seen, a, "a setter's this");
+    const child = Object.create(a);
+    child.own = 1;
+    assert_true(Object.prototype.hasOwnProperty.call(child, "own"), "the Receiver gets the property");
+    assert_false(Object.prototype.hasOwnProperty.call(a, "own"), "not the array");
+  } finally {
+    delete Array.prototype.oarray2Accessor;
+  }
+}, "get and set of other keys go to the target with the Receiver");
+
+test(() => {
+  const a = fresh();
+  const names = ["has", "defineProperty", "getPrototypeOf", "setPrototypeOf", "isExtensible"];
+  let read = 0;
+  for (const name of names) Object.defineProperty(Object.prototype, name, { configurable: true, get() { read++; return undefined; } });
+  try {
+    "x" in a;
+    Object.getPrototypeOf(a);
+    Object.isExtensible(a);
+  } finally {
+    for (const name of names) delete Object.prototype[name];
+  }
+  assert_equals(read, 0, "no trap is read from Object.prototype");
+  const saved = window.Array;
+  window.Array = undefined;
+  try {
+    assert_equals(Object.getPrototypeOf(a), saved.prototype);
+  } finally {
+    window.Array = saved;
+  }
+}, "the handler has a null prototype and no getPrototypeOf trap");
+
+test(() => {
+  const root = document.getElementById("host").attachShadow({ mode: "open" });
+  root.adoptedStyleSheets = [sheets[0]];
+  assert_throws_js(TypeError, () => { root.adoptedStyleSheets = [sheets[1], {}]; });
+  assert_equals(ids(root.adoptedStyleSheets), "0", "a sequence that does not convert leaves the array as it was");
+}, "the attribute setter converts the whole sequence before the array changes");
+</script>
