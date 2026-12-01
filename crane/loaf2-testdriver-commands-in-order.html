@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<meta charset=utf-8>
+<title>test_driver runs one command at a time, in the order the test made them</title>
+<!--
+  Lane loaf2 (queue 53, [ruling loaf2-2]). wptrunner's executor - every
+  browser's wpt.fyi run - takes one testdriver message, performs it and
+  answers it before it takes the next (tools/wptrunner/wptrunner/executors/
+  executorwebdriver.py WebDriverTestDriverProtocolPart.run, executors/base.py
+  CallbackHandler.process_action). A command made while another runs waits
+  for it: in Chrome's run of long-animation-frame/loaf-first-ui-event.html,
+  subtest 3's click began only after subtest 2's action sequence had answered.
+  Each case was run in Chrome for Testing 158 under wptrunner (lane loaf2).
+-->
+<script src="/resources/testharness.js"></script>
+<script src="/resources/testharnessreport.js"></script>
+<script src="/resources/testdriver.js"></script>
+<script src="/resources/testdriver-actions.js"></script>
+<script src="/resources/testdriver-vendor.js"></script>
+<body>
+<script>
+function setUp(t, log) {
+  const box = document.createElement("div");
+  document.body.append(box);
+  t.add_cleanup(() => box.remove());
+  const make = name => {
+    const b = document.createElement("button");
+    b.textContent = name;
+    for (const type of ["pointerdown", "pointerup", "click"])
+      b.addEventListener(type, () => log.push(`${type} ${name}`));
+    box.append(b);
+    return b;
+  };
+  return [make("a"), make("b")];
+}
+
+promise_test(async t => {
+  const log = [];
+  const [a, b] = setUp(t, log);
+  const sequence = new test_driver.Actions()
+      .pointerMove(0, 0, {origin: a})
+      .pointerDown()
+      .pointerUp()
+      .send();
+  const click = test_driver.click(b);
+  await Promise.all([sequence, click]);
+  assert_array_equals(log, ["pointerdown a", "pointerup a", "click a", "pointerdown b", "pointerup b", "click b"]);
+}, "a click made while an action sequence runs starts after the sequence has finished");
+
+promise_test(async t => {
+  const log = [];
+  const [a, b] = setUp(t, log);
+  const order = [];
+  const first = test_driver.click(a).then(() => order.push("a"));
+  const second = new test_driver.Actions()
+      .pointerMove(0, 0, {origin: b})
+      .pointerDown()
+      .pointerUp()
+      .send()
+      .then(() => order.push("b"));
+  await Promise.all([first, second]);
+  assert_array_equals(log, ["pointerdown a", "pointerup a", "click a", "pointerdown b", "pointerup b", "click b"]);
+  assert_array_equals(order, ["a", "b"], "the commands answer in order");
+}, "an action sequence made after a click runs after it");
+</script>
+</body>

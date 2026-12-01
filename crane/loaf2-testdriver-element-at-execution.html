@@ -1,0 +1,104 @@
+<!DOCTYPE html>
+<meta charset=utf-8>
+<title>test_driver finds an element argument by its selector path when the command runs</title>
+<!--
+  Lane loaf2 (queue 53). WPT's runner, wptrunner - the one every browser's
+  wpt.fyi run uses - turns an element argument of test_driver into a selector
+  path when the test CALLS test_driver (tools/wptrunner/wptrunner/
+  testdriver-extra.js get_context and get_selector_array), and finds the
+  element by that path only when the command RUNS (executors/actions.py
+  ClickAction, SendKeysAction, ActionSequenceAction.get_element; protocol.py
+  SelectorProtocolPart.element_by_selector_array: exactly one match). So a
+  command reaches whatever element is at the path then. (A path that matches
+  no element, or several, raises in the executor: the whole file ends with
+  the harness status ERROR, so no case here tests it.)
+  long-animation-frame/loaf-first-ui-event.html passes in Chrome only through
+  this: its subtest 2's pointer actions run after its button was replaced by
+  subtest 3's at the same child index.
+  Each case was run in Chrome for Testing 158 under wptrunner (lane loaf2).
+-->
+<script src="/resources/testharness.js"></script>
+<script src="/resources/testharnessreport.js"></script>
+<script src="/resources/testdriver.js"></script>
+<script src="/resources/testdriver-actions.js"></script>
+<script src="/resources/testdriver-vendor.js"></script>
+<body>
+<script>
+function makeBox(t) {
+  const box = document.createElement("div");
+  document.body.append(box);
+  t.add_cleanup(() => box.remove());
+  return box;
+}
+function button(name, log) {
+  const b = document.createElement("button");
+  b.textContent = name;
+  b.addEventListener("click", () => log.push(name));
+  return b;
+}
+
+promise_test(async t => {
+  const box = makeBox(t);
+  const log = [];
+  const a = button("a", log);
+  box.append(a);
+  const done = test_driver.click(a);
+  a.replaceWith(button("b", log));
+  await done;
+  assert_array_equals(log, ["b"]);
+}, "click: the element replaced at the same path before the command runs is the one clicked");
+
+promise_test(async t => {
+  const box = makeBox(t);
+  const log = [];
+  const a = button("a", log);
+  box.append(a);
+  const done = test_driver.click(a);
+  box.prepend(button("b", log));
+  await done;
+  assert_array_equals(log, ["b"]);
+}, "click: an element moved off its path is not clicked; the one now at the path is");
+
+promise_test(async t => {
+  const box = makeBox(t);
+  const log = [];
+  const a = button("a", log);
+  a.id = "loaf2-id";
+  box.append(a);
+  const done = test_driver.click(a);
+  a.remove();
+  const b = button("b", log);
+  b.id = "loaf2-id";
+  box.append(b);
+  await done;
+  assert_array_equals(log, ["b"]);
+}, "click: an element with an id is found by its id when the command runs");
+
+promise_test(async t => {
+  const box = makeBox(t);
+  const log = [];
+  const a = button("a", log);
+  box.append(a);
+  const done = new test_driver.Actions()
+      .pointerMove(0, 0, {origin: a})
+      .pointerDown()
+      .pointerUp()
+      .send();
+  a.replaceWith(button("b", log));
+  await done;
+  assert_array_equals(log, ["b"]);
+}, "actions: a pointerMove origin is found by its path when the sequence runs");
+
+promise_test(async t => {
+  const box = makeBox(t);
+  const a = document.createElement("input");
+  box.append(a);
+  const done = test_driver.send_keys(a, "x");
+  const b = document.createElement("input");
+  a.replaceWith(b);
+  await done;
+  assert_equals(a.value, "", "the replaced input");
+  assert_equals(b.value, "x", "the input at the path");
+}, "send_keys: the element at the path when the command runs gets the keys");
+</script>
+</body>
