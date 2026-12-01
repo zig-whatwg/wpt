@@ -1,0 +1,115 @@
+<!doctype html>
+<meta charset=utf-8>
+<title>An inline script's base URL in about:blank and about:srcdoc frames is its about base URL</title>
+<link rel="help" href="https://html.spec.whatwg.org/multipage/urls-and-fetching.html#fallback-base-url">
+<link rel="help" href="https://html.spec.whatwg.org/multipage/scripting.html#prepare-the-script-element">
+<link rel="help" href="https://html.spec.whatwg.org/multipage/webappapis.html#hostgetimportmetaproperties">
+<script src="/resources/testharness.js"></script>
+<script src="/resources/testharnessreport.js"></script>
+<body>
+<script>
+// HTML "prepare the script element" step 34.1: an inline script's base URL is
+// its node document's document base URL; with no <base>, an about:blank or
+// about:srcdoc document's fallback base URL is its about base URL - the
+// creator's document base URL when the initial about:blank was made
+// ("create a new browsing context and document" step 5.2), the initiator's
+// when a navigation made it ("navigate" step 22.5): a snapshot, which a later
+// <base> in the parent does not move. import.meta.url is the module script's
+// base URL; static imports, import.meta.resolve() and import() resolve
+// against it.
+//
+// Lane frames1's probe (2026-11-30; Chrome 157 and 158, Firefox 161, Safari
+// 27.0.1): Chrome and Firefox give every value below in all seven cases.
+// Safari agrees on import.meta.url, document.baseURI, import.meta.resolve()
+// and the static import, and resolves import() against the parent's live
+// base in the three cases where the parent's <base> changed - the majority
+// and the spec are the expectations here.
+//
+// frames1-mod.js exports u = "root"; resources/frames1-mod.js u = "resources".
+const MOD = `window.r = { meta: import.meta.url };
+try { window.r.resolve = import.meta.resolve("./frames1-mod.js"); } catch (e) { window.r.resolve = "threw " + e.name; }
+import("./frames1-mod.js").then(m => { window.r.dyn = "ok " + m.u; }, e => { window.r.dyn = "rejected " + e.name; }).finally(() => { window.r.done = true; });`;
+const STATIC = `import { u } from "./frames1-mod.js"; window.st = "ok " + u;`;
+const CLASSIC = `window.cl = {}; import("./frames1-mod.js").then(m => { window.cl.dyn = "ok " + m.u; }, e => { window.cl.dyn = "rejected " + e.name; }).finally(() => { window.cl.done = true; });`;
+const SRCDOC = `<!doctype html><script>onerror = (m) => { window.st = window.st || ("onerror " + m); };<\/script><script type=module>${MOD}<\/script><script type=module onerror="window.st = window.st || 'error event'">${STATIC}<\/script><script>${CLASSIC}<\/script>`;
+const nextLoad = f => new Promise(r => f.addEventListener("load", r, { once: true }));
+const here = new URL(location.href);
+const root = new URL("./", here).href;
+const resources = new URL("resources/", here).href;
+
+function insertScripts(doc) {
+  const win = doc.defaultView;
+  win.onerror = (m) => { win.st = win.st || ("onerror " + m); };
+  const where = doc.body || doc.documentElement;
+  const s = doc.createElement("script"); s.type = "module"; s.textContent = MOD; where.append(s);
+  const s2 = doc.createElement("script"); s2.type = "module"; s2.textContent = STATIC;
+  s2.addEventListener("error", () => { win.st = win.st || "error event"; }); where.append(s2);
+  const s3 = doc.createElement("script"); s3.textContent = CLASSIC; where.append(s3);
+}
+async function collect(t, f) {
+  await t.step_wait(() => {
+    const w = f.contentWindow;
+    return w && w.r && w.r.done && w.st && w.cl && w.cl.done;
+  }, "the frame's scripts report", 5000, 20);
+  const w = f.contentWindow;
+  return { docURL: w.document.URL, baseURI: w.document.baseURI, meta: w.r.meta, resolve: w.r.resolve, dyn: w.r.dyn, staticImport: w.st, classic: w.cl.dyn };
+}
+function setBase(href) { const b = document.createElement("base"); b.href = href; document.head.append(b); return b; }
+function frame(t) { const f = document.createElement("iframe"); t.add_cleanup(() => f.remove()); return f; }
+function expectBase(got, docURL, base, u) {
+  assert_equals(got.docURL, docURL, "document URL");
+  assert_equals(got.baseURI, base, "document.baseURI");
+  assert_equals(got.meta, base, "import.meta.url");
+  assert_equals(got.resolve, base.replace(/[^/]*$/, "") + "frames1-mod.js", "import.meta.resolve()");
+  assert_equals(got.dyn, "ok " + u, "a module's import()");
+  assert_equals(got.staticImport, "ok " + u, "a static import");
+  assert_equals(got.classic, "ok " + u, "a classic script's import()");
+}
+
+promise_test(async t => {
+  const f = frame(t); document.body.append(f);
+  insertScripts(f.contentDocument);
+  expectBase(await collect(t, f), "about:blank", here.href, "root");
+}, "an initial about:blank frame's inline scripts take the creator's base URL");
+
+promise_test(async t => {
+  const f = frame(t); f.srcdoc = SRCDOC; const l = nextLoad(f); document.body.append(f); await l;
+  expectBase(await collect(t, f), "about:srcdoc", here.href, "root");
+}, "an about:srcdoc frame's inline scripts take the parent's base URL");
+
+promise_test(async t => {
+  const f = frame(t); f.src = "/common/blank.html"; let l = nextLoad(f); document.body.append(f); await l;
+  l = nextLoad(f); f.src = "about:blank"; await l;
+  insertScripts(f.contentDocument);
+  expectBase(await collect(t, f), "about:blank", here.href, "root");
+}, "a frame navigated to about:blank takes the initiator's base URL");
+
+promise_test(async t => {
+  const b = setBase("resources/"); t.add_cleanup(() => b.remove());
+  const f = frame(t); document.body.append(f);
+  b.remove();
+  insertScripts(f.contentDocument);
+  expectBase(await collect(t, f), "about:blank", resources, "resources");
+}, "an initial about:blank frame keeps the creator's base URL from its creation, after the parent's <base> goes");
+
+promise_test(async t => {
+  const f = frame(t); document.body.append(f);
+  const b = setBase("resources/"); t.add_cleanup(() => b.remove());
+  insertScripts(f.contentDocument);
+  expectBase(await collect(t, f), "about:blank", here.href, "root");
+}, "an initial about:blank frame's base URL does not follow a <base> the parent gains later");
+
+promise_test(async t => {
+  const b = setBase("resources/"); t.add_cleanup(() => b.remove());
+  const f = frame(t); f.srcdoc = SRCDOC; const l = nextLoad(f); document.body.append(f); await l;
+  expectBase(await collect(t, f), "about:srcdoc", resources, "resources");
+}, "an about:srcdoc frame navigated under the parent's <base> takes that base URL");
+
+promise_test(async t => {
+  const f = frame(t); f.src = "/common/blank.html"; let l = nextLoad(f); document.body.append(f); await l;
+  const b = setBase("resources/"); t.add_cleanup(() => b.remove());
+  l = nextLoad(f); f.src = "about:blank"; await l; b.remove();
+  insertScripts(f.contentDocument);
+  expectBase(await collect(t, f), "about:blank", resources, "resources");
+}, "a frame navigated to about:blank under the parent's <base> keeps that base URL after it goes");
+</script>

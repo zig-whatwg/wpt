@@ -1,0 +1,190 @@
+<!doctype html>
+<meta charset=utf-8>
+<title>Every frame document has one navigation timing entry: about:blank, about:srcdoc, javascript:, blob: and data:</title>
+<link rel="help" href="https://html.spec.whatwg.org/multipage/document-lifecycle.html#initialise-the-document-object">
+<link rel="help" href="https://w3c.github.io/navigation-timing/#dfn-create-the-navigation-timing-entry">
+<script src="/resources/testharness.js"></script>
+<script src="/resources/testharnessreport.js"></script>
+<body>
+<script>
+// HTML "create and initialize a Document object" (whatwg/html 30f7046075,
+// PR #12890, 2026-11-27): a document made from a fetch - about:blank, blob:,
+// data:, http(s) - gets its navigation timing entry from the fetch's full
+// timing info; one made with no fetch - about:srcdoc, a javascript: URL's
+// result - from a fallback timing info whose start time is the navigation's
+// start (navigation-timing/not-fetched-documents.html, wpt#65457).
+//
+// The INITIAL about:blank document is made by "create a new browsing context
+// and document", which makes no entry in the spec; Chrome 157/158 and Firefox
+// 161 give it one, Safari 27.0.1 none (lane frames1's probe, 2026-11-30) -
+// the user's ruling frames1-3: the majority, an entry. A navigated
+// about:blank: the spec, Chrome and Firefox (ruling frames1-1).
+//
+// Probe, entries per document (Chrome / Firefox / Safari): initial
+// about:blank 1/1/0; about:blank navigated to 1/1/0; about:srcdoc 1/1/0;
+// javascript: 1/1/0; blob: 1/1/1; data: 1/1/1. Firefox names every entry of a
+// document no channel loaded "document"; the spec, Chrome and Safari name it
+// the document's URL.
+const sleep = ms => new Promise(r => step_timeout(r, ms));
+const nextLoad = f => new Promise(r => f.addEventListener("load", r, { once: true }));
+function frame(t) { const f = document.createElement("iframe"); t.add_cleanup(() => f.remove()); return f; }
+
+// One entry, as Navigation Timing's "create the navigation timing entry"
+// steps 2-7 make it, in a frame whose document this page can read.
+function assertOneEntry(f, url) {
+  const win = f.contentWindow;
+  assert_equals(win.document.URL, url, "the frame's document URL");
+  const entries = win.performance.getEntriesByType("navigation");
+  assert_equals(entries.length, 1, "number of navigation entries");
+  const entry = entries[0];
+  assert_true(entry instanceof win.PerformanceNavigationTiming, "a PerformanceNavigationTiming of the frame's realm");
+  assert_equals(entry.name, url, "name");
+  assert_equals(entry.entryType, "navigation", "entryType");
+  assert_equals(entry.startTime, 0, "startTime");
+  assert_equals(entry.type, "navigate", "type");
+  assert_equals(entry.redirectCount, 0, "redirectCount");
+  assert_equals(entry.initiatorType, "navigation", "initiatorType");
+  assert_equals(win.performance.getEntries().filter(e => e.entryType == "navigation").length, 1, "one navigation entry on the timeline");
+  assert_greater_than(win.performance.timeOrigin, performance.timeOrigin, "time origin after this document's");
+  assert_less_than_equal(win.performance.timeOrigin, performance.timeOrigin + performance.now(), "time origin no later than now");
+  return entry;
+}
+
+promise_test(async t => {
+  const f = frame(t); document.body.append(f);
+  // At once: the entry is made with the document.
+  assertOneEntry(f, "about:blank");
+  await sleep(50);
+  assertOneEntry(f, "about:blank");
+}, "an initial about:blank document (no src) has a navigation timing entry");
+
+promise_test(async t => {
+  const f = frame(t); f.src = "about:blank"; document.body.append(f);
+  assertOneEntry(f, "about:blank");
+}, "an initial about:blank document (src=about:blank) has a navigation timing entry");
+
+promise_test(async t => {
+  const f = frame(t); f.src = "/common/blank.html"; let l = nextLoad(f); document.body.append(f); await l;
+  const fetched = assertOneEntry(f, new URL("/common/blank.html", location.href).href);
+  assert_greater_than(fetched.responseEnd, 0, "a fetched document's responseEnd");
+  l = nextLoad(f); f.src = "about:blank"; await l;
+  const entry = assertOneEntry(f, "about:blank");
+  assert_greater_than(entry.domContentLoadedEventStart, 0, "domContentLoadedEventStart");
+}, "a frame navigated to about:blank (src) has a navigation timing entry");
+
+promise_test(async t => {
+  const f = frame(t); f.src = "/common/blank.html"; let l = nextLoad(f); document.body.append(f); await l;
+  l = nextLoad(f); f.contentWindow.location.href = "about:blank"; await l;
+  assertOneEntry(f, "about:blank");
+}, "a frame navigated to about:blank (location) has a navigation timing entry");
+
+promise_test(async t => {
+  const f = frame(t); document.body.append(f);
+  const l = nextLoad(f); f.src = "about:blank?x"; await l;
+  assertOneEntry(f, "about:blank?x");
+}, "a frame navigated from its initial about:blank to about:blank?x has one navigation timing entry");
+
+promise_test(async t => {
+  const f = frame(t); f.srcdoc = "<!doctype html><p>srcdoc document"; const l = nextLoad(f); document.body.append(f); await l;
+  const entry = assertOneEntry(f, "about:srcdoc");
+  assert_greater_than(entry.domContentLoadedEventStart, 0, "domContentLoadedEventStart");
+}, "an about:srcdoc document has a navigation timing entry");
+
+promise_test(async t => {
+  const f = frame(t); f.srcdoc = "<!doctype html><p>one"; let l = nextLoad(f); document.body.append(f); await l;
+  l = nextLoad(f); f.srcdoc = "<!doctype html><p>two"; await l;
+  assertOneEntry(f, "about:srcdoc");
+}, "an about:srcdoc document made by a changed srcdoc has one navigation timing entry");
+
+promise_test(async t => {
+  const f = frame(t); document.body.append(f);
+  const l = nextLoad(f); f.src = `javascript:"<!doctype html><p>javascript: URL document"`; await l;
+  assert_equals(f.contentDocument.body.textContent, "javascript: URL document");
+  const entry = assertOneEntry(f, "about:blank");
+  assert_greater_than(entry.domContentLoadedEventStart, 0, "domContentLoadedEventStart");
+}, "a javascript: URL document has a navigation timing entry");
+
+promise_test(async t => {
+  const url = URL.createObjectURL(new Blob(["<!doctype html><p>blob document"], { type: "text/html" }));
+  t.add_cleanup(() => URL.revokeObjectURL(url));
+  const f = frame(t); f.src = url; const l = nextLoad(f); document.body.append(f); await l;
+  const entry = assertOneEntry(f, url);
+  assert_greater_than(entry.domContentLoadedEventStart, 0, "domContentLoadedEventStart");
+}, "a blob: document has a navigation timing entry");
+
+// A data: document is of an opaque origin: it reports its own entries. One
+// frame serves both of its tests.
+let dataReport = null;
+function dataFrame() {
+  if (dataReport) return dataReport;
+  const report = `onload = () => step();
+    function step() {
+      const entries = performance.getEntriesByType("navigation");
+      const e = entries[0];
+      parent.postMessage({ frames1: "data", url: document.URL, count: entries.length,
+        isPNT: !!e && e instanceof PerformanceNavigationTiming,
+        name: e && e.name, startTime: e && e.startTime, type: e && e.type, redirectCount: e && e.redirectCount,
+        encodedBodySize: e && e.encodedBodySize, decodedBodySize: e && e.decodedBodySize, transferSize: e && e.transferSize,
+        responseStatus: e && e.responseStatus }, "*");
+    }`;
+  const src = "data:text/html," + encodeURIComponent(`<!doctype html><script>${report}<\/script><p>data document`);
+  const got = new Promise(r => addEventListener("message", function h(e) { if (e.data && e.data.frames1 === "data") { removeEventListener("message", h); r(e.data); } }));
+  const f = document.createElement("iframe"); f.src = src; document.body.append(f);
+  dataReport = got.then(d => { f.remove(); return { src, d }; });
+  return dataReport;
+}
+
+promise_test(async t => {
+  const { src, d } = await dataFrame();
+  assert_equals(d.url, src, "the frame's document URL");
+  assert_equals(d.count, 1, "number of navigation entries");
+  assert_true(d.isPNT, "a PerformanceNavigationTiming");
+  assert_equals(d.name, src, "name");
+  assert_equals(d.startTime, 0, "startTime");
+  assert_equals(d.type, "navigate", "type");
+  assert_equals(d.redirectCount, 0, "redirectCount");
+}, "a data: document has a navigation timing entry");
+
+// Body sizes: Fetch grows a response's body info only in HTTP-network fetch,
+// so a data: response's is empty (Firefox and Safari report 0, Chrome the
+// body's length): the user's ruling frames1-6, the browser majority per value.
+promise_test(async t => {
+  const { d } = await dataFrame();
+  assert_equals(d.count, 1, "number of navigation entries");
+  assert_equals(d.encodedBodySize, 0, "encodedBodySize");
+  assert_equals(d.decodedBodySize, 0, "decodedBodySize");
+  assert_equals(d.transferSize, 0, "transferSize");
+  assert_equals(d.responseStatus, 200, "responseStatus");
+}, "a data: document's entry has no body sizes");
+
+// The values of an entry no network carried (the user's ruling frames1-6:
+// the browser majority per value): the spec's fallback timing info - every
+// fetch time 0 - for a document made with no fetch, and for every one a
+// zero body info, transferSize 0 and responseStatus 0 (Chrome and Firefox
+// report 0 for all three on about:blank, about:srcdoc and javascript:;
+// Chrome alone reports a srcdoc or javascript: document's source length as
+// its body sizes, and responseEnd 1-5 ms).
+promise_test(async t => {
+  const f = frame(t); f.srcdoc = "<!doctype html><p>srcdoc document"; const l = nextLoad(f); document.body.append(f); await l;
+  const entry = assertOneEntry(f, "about:srcdoc");
+  for (const k of ["fetchStart", "domainLookupStart", "domainLookupEnd", "connectStart", "connectEnd", "secureConnectionStart",
+                   "requestStart", "responseStart", "responseEnd", "redirectStart", "redirectEnd", "workerStart",
+                   "transferSize", "encodedBodySize", "decodedBodySize", "responseStatus"])
+    assert_equals(entry[k], 0, k);
+  assert_equals(entry.nextHopProtocol, "", "nextHopProtocol");
+  assert_equals(entry.deliveryType, "", "deliveryType");
+}, "an about:srcdoc document's entry has the fallback timing info's values");
+
+promise_test(async t => {
+  const url = URL.createObjectURL(new Blob(["<!doctype html><p>blob document"], { type: "text/html" }));
+  t.add_cleanup(() => URL.revokeObjectURL(url));
+  const f = frame(t); f.src = url; const l = nextLoad(f); document.body.append(f); await l;
+  const entry = assertOneEntry(f, url);
+  assert_greater_than_equal(entry.fetchStart, 0, "fetchStart");
+  assert_greater_than_equal(entry.responseEnd, entry.fetchStart, "responseEnd");
+  assert_equals(entry.encodedBodySize, 0, "encodedBodySize");
+  assert_equals(entry.decodedBodySize, 0, "decodedBodySize");
+  assert_equals(entry.transferSize, 0, "transferSize");
+  assert_equals(entry.responseStatus, 200, "responseStatus");
+}, "a blob: document's entry has its fetch's timing and no body sizes");
+</script>
