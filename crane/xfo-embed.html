@@ -1,0 +1,75 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>X-Frame-Options applies to an embed element's child navigable</title>
+<!--
+HTML 7.7 "check a navigation response's adherence to X-Frame-Options" runs
+for every child navigable (step 1), and an embed element whose resource is a
+document shows it in a child navigable ("the embed element setup steps").
+Lane smalls3 item 2 (ruling smalls3-4); Crane's check is
+html_core.navigation.security_policies.checkAdherence.
+
+Golden rule 2 - all three engines check every navigation that is not the
+top-level one, an embed's included:
+- Chromium 326d2dd5776a content/browser/renderer_host/ancestor_throttle.cc
+  AncestorThrottle::ProcessResponseImpl: PROCEED only for
+  IsInOutermostMainFrame(), then EvaluateXFrameOptions.
+- WebKit c5a00e68aeab Source/WebCore/loader/FrameLoader.cpp
+  FrameLoader::shouldInterruptLoadForXFrameOptions: false only for the top
+  frame (DocumentLoader::responseReceived calls it for any frame).
+- Gecko 364f744e37ec dom/security/FramingChecker.cpp
+  FramingChecker::CheckFrameOptions: checks TYPE_SUBDOCUMENT and TYPE_OBJECT
+  loads (the object and embed elements').
+-->
+<script src="/resources/testharness.js"></script>
+<script src="/resources/testharnessreport.js"></script>
+<body>
+<script>
+"use strict";
+
+function embedFor(t, value) {
+  const embed = document.createElement("embed");
+  embed.type = "text/html";
+  embed.src = "/x-frame-options/support/xfo.py?value=" + value;
+  t.add_cleanup(() => embed.remove());
+  return embed;
+}
+
+// The framed document posts "Loaded" to its parent when it runs.
+function loadedMessage(t) {
+  return new Promise(resolve => {
+    const listener = t.step_func(e => {
+      if (e.data !== "Loaded") return;
+      window.removeEventListener("message", listener);
+      resolve(e);
+    });
+    window.addEventListener("message", listener);
+  });
+}
+
+promise_test(async t => {
+  const message = loadedMessage(t);
+  document.body.append(embedFor(t, "INVALID"));
+  const e = await message;
+  assert_equals(e.data, "Loaded");
+}, "a lone invalid X-Frame-Options value allows an embed's document");
+
+for (const value of ["DENY", "SAMEORIGIN,DENY"]) {
+  promise_test(async t => {
+    let loadedMessages = 0;
+    const listener = e => { if (e.data === "Loaded") loadedMessages++; };
+    window.addEventListener("message", listener);
+    t.add_cleanup(() => window.removeEventListener("message", listener));
+    const blocked = embedFor(t, value);
+    const loaded = new Promise(resolve => blocked.addEventListener("load", resolve, { once: true }));
+    document.body.append(blocked);
+    await loaded;
+    // An allowed embed added once the blocked one has loaded: when its
+    // document's message arrives, one the blocked document posted would
+    // have arrived too.
+    const control = loadedMessage(t);
+    document.body.append(embedFor(t, "INVALID"));
+    await control;
+    assert_equals(loadedMessages, 1, "only the allowed embed's document ran");
+  }, `X-Frame-Options: ${value} blocks an embed's document`);
+}
+</script>
