@@ -1,0 +1,85 @@
+<!DOCTYPE html>
+<meta charset="utf-8">
+<meta name="timeout" content="long">
+<title>The network progresses while script runs</title>
+<link rel="help" href="https://fetch.spec.whatwg.org/#concept-fetch">
+<link rel="help" href="https://fetch.spec.whatwg.org/#concept-obtain-a-connection">
+<script src="/resources/testharness.js"></script>
+<script src="/resources/testharnessreport.js"></script>
+<script src="/common/get-host-info.sub.js"></script>
+<script src="/common/utils.js"></script>
+<script>
+// Fetch runs "in parallel" (Fetch 4.1 main fetch, HTTP-network fetch's
+// "obtain a connection"): a browser's network stack - Chromium's network
+// service, Gecko's socket thread, WebKit's network process - reads
+// responses, returns their connections to the pool and hands them to the
+// requests queued for them while the page's script runs. So a request that
+// waits for one of its host's six HTTP/1.1 connections goes out as soon as
+// another request on that host ends, whatever script is doing.
+//
+// Nothing here is raced against a clock. The server says when the seventh
+// request reached it (the dispatcher queues its headers on arrival), and
+// script asks it, without ever leaving its task, through synchronous
+// requests to another origin (whose connections are its own). The six
+// requests that hold this origin's connections are answered after 300 ms;
+// the loop gives up after 10 s, so a pass needs only that the network kept
+// going during the task. A network that advances only between tasks never
+// reads the six answers, so it never frees a connection, and the seventh
+// stays queued until the task ends (queue item 64, lane flakes3: found
+// behind crane/net-xhr-async.html).
+const dispatcher = "/common/dispatcher/dispatcher.py";
+const capMs = 10000;
+
+// The body of both tests, as a function a worker can run from its source.
+function run(origins, uuid, capMs) {
+  // The server's answer to "has the seventh request arrived?" - a
+  // synchronous GET of the dispatcher's queue on the other origin.
+  function arrived() {
+    const xhr = new XMLHttpRequest();
+    xhr.open("GET", `${origins.remote}${origins.dispatcher}?uuid=${uuid}`, false);
+    xhr.send();
+    return xhr.status === 200 && xhr.responseText !== "not ready";
+  }
+  // Six requests the server answers after 300 ms hold this origin's six
+  // connections...
+  const held = [];
+  for (let i = 0; i < 6; i++) {
+    held.push(fetch(`${origins.self}/common/slow.py?delay=300&i=${i}&uuid=${uuid}`).then(r => r.text()));
+  }
+  // ... so the seventh waits for one of them to end. Its arrival is queued
+  // at the server.
+  const seventh = fetch(`${origins.self}${origins.dispatcher}?uuid=${uuid}&show-headers`).then(r => r.text());
+  // One task, never left: it ends when the server has the seventh request,
+  // or at the cap.
+  const start = performance.now();
+  let reached = false;
+  while (!reached && performance.now() - start < capMs) reached = arrived();
+  const waited = Math.round(performance.now() - start);
+  return Promise.all([...held, seventh]).then(() => ({ reached, waited }));
+}
+
+promise_test(async () => {
+  const info = get_host_info();
+  const origins = { self: info.HTTP_ORIGIN, remote: info.HTTP_REMOTE_ORIGIN, dispatcher };
+  const { reached, waited } = await run(origins, token(), capMs);
+  assert_true(reached, `the seventh request reached the server while script ran (gave up after ${waited} ms)`);
+}, "a window: a queued request gets a connection, and is sent, while script runs");
+
+promise_test(async () => {
+  const info = get_host_info();
+  const origins = { self: info.HTTP_ORIGIN, remote: info.HTTP_REMOTE_ORIGIN, dispatcher };
+  const source = `${run.toString()}
+onmessage = e => run(e.data.origins, e.data.uuid, e.data.capMs).then(r => postMessage(r), err => postMessage({ error: String(err) }));`;
+  const url = URL.createObjectURL(new Blob([source], { type: "text/javascript" }));
+  const worker = new Worker(url);
+  const result = await new Promise(resolve => {
+    worker.onmessage = e => resolve(e.data);
+    worker.onerror = e => resolve({ error: e.message });
+    worker.postMessage({ origins, uuid: token(), capMs });
+  });
+  worker.terminate();
+  URL.revokeObjectURL(url);
+  assert_equals(result.error, undefined, "the worker ran");
+  assert_true(result.reached, `the seventh request reached the server while the worker's script ran (gave up after ${result.waited} ms)`);
+}, "a dedicated worker: a queued request gets a connection, and is sent, while script runs");
+</script>
