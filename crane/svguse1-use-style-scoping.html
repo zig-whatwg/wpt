@@ -1,0 +1,237 @@
+<!DOCTYPE html>
+<meta charset="utf-8">
+<title>Crane: style rules in SVG use-element shadow trees (SVG 2 5.5.3)</title>
+<link rel="help" href="https://svgwg.org/svg2-draft/struct.html#UseStyleInheritance">
+<link rel="help" href="https://drafts.csswg.org/css-shadow-1/#shadow-dom-selectors">
+<!-- The element instances are reached through the error events of cloned
+     <image> elements whose data cannot decode (as crane/blk9-svg-use-shadow-
+     tree.html does): the clone's onerror attribute is cloned with it, and
+     evt.target there is the instance. The cases transcribe the reftests that
+     pin this - svg/struct/reftests/use-inheritance-001.svg,
+     use-inheritance-nth-child-of.svg, use-inheritance-nth-last-child-of.svg,
+     svg/styling/use-element-{id,class,attr}-selector.html - into computed
+     values.
+     Probed 2026-12-02 (Chrome 157 headless, Firefox 161 headless, Safari 27):
+     Chrome and Firefox pass every same-document case. Safari cannot be
+     probed this way - WebKit dispatches an instance's events with the element
+     it was cloned from as their target (EventPath, eventTargetRespecting
+     TargetRules), so the handler sees no instance - and it resolves an
+     instance's style from that element (SVGElement::resolveCustomStyle):
+     wpt.fyi shows it failing the use-inheritance reftests.
+     The external cases: Chrome's instances of another document's content
+     run no handler here, so it fails the first (no error event) and times
+     out on the second; Firefox passes the first (one build) and fails the
+     second, applying the referencing document's rules (rule_collector.rs
+     containing_shadow_ignoring_svg_use). The second's expected value is
+     Blink's and WebKit's and the spec's - the referenced document's sheets
+     (style_resolver.cc ScopedResolverFor; wpt.fyi
+     use-external-resource-target-pseudo-002, which Chrome passes). -->
+<script src="/resources/testharness.js"></script>
+<script src="/resources/testharnessreport.js"></script>
+<style>
+  /* use-inheritance-001: only the plain class rule reaches the instance. */
+  use .c1 { stroke: red; }
+  .container .c1 { fill: red; stroke: red; }
+  .c1 { stroke-width: 40px; stroke: green; }
+  .c1:root { opacity: 0; }
+  /* use-inheritance-nth-child-of / nth-last-child-of. */
+  :nth-child(n of use .c2) { stroke: red; }
+  :nth-child(n of .container .c2) { fill: red; stroke: red; }
+  :nth-last-child(n of use .c2b) { stroke: red; }
+  :nth-last-child(n of .container .c2b) { fill: red; stroke: red; }
+  .c2, .c2b { stroke: green; }
+  /* use-element-{id,class,attr}-selector: the template changes. */
+  #renamed > .c3 { fill: green; }
+  .marked > .c3b { fill: green; }
+  [data-mark] > .c3c { fill: green; }
+  /* A rule the instance's own ancestors in the shadow tree satisfy. */
+  #ref4 > .c4 { stroke: green; }
+  /* The style attribute and the document's rules share the instance's tree
+     context: the attribute wins a normal declaration, !important wins it. */
+  .c7 { stroke: red; fill: green !important; }
+  /* A use in a shadow tree takes that tree's rules, not these. */
+  .c5 { stroke: red; }
+  /* A use referencing another document takes that document's rules. */
+  .e1 { stroke: red; }
+  /* Nested use elements. */
+  .c6 { fill: green; }
+</style>
+<body>
+<script>
+"use strict";
+const SVG = "http://www.w3.org/2000/svg";
+const BAD = "data:image/png;base64,AAAA";
+const seen = [];
+// Every error event of a cloned image, whatever tree it is in when it fires.
+const fired = [];
+const waiters = [];
+const found = tag => seen.filter(record => record.tag === tag).map(record => record.image);
+function wake() {
+  for (const waiter of waiters.splice(0)) {
+    const images = found(waiter.tag);
+    if (images.length >= waiter.count) waiter.resolve(images[waiter.count - 1]);
+    else waiters.push(waiter);
+  }
+}
+// Classified when the error fires: an instance is in a use element's shadow
+// root then.
+window.instanceError = (image, tag) => {
+  fired.push(tag);
+  const root = image.getRootNode();
+  if (root instanceof ShadowRoot && root.host.localName === "use") seen.push({ image, tag });
+  wake();
+};
+const image = tag => `<image href="${BAD}" onerror="instanceError(evt.target, '${tag}')"/>`;
+
+function fixture(t, markup, parent = document.body) {
+  const holder = document.createElement("div");
+  holder.innerHTML = `<svg>${markup}</svg>`;
+  parent.appendChild(holder);
+  t.add_cleanup(() => holder.remove());
+  return holder.firstChild;
+}
+// Blink and WebKit build use trees at their next style update: ask for one,
+// then wait for the `count`th error event of an instance tagged `tag`.
+function instanceFor(tag, count = 1) {
+  document.documentElement.offsetHeight;
+  return new Promise(resolve => {
+    waiters.push({ tag, count, resolve });
+    wake();
+  });
+}
+// A task's turn, from a source no browser throttles in a hidden page.
+const yieldTask = () => new Promise(resolve => {
+  const channel = new MessageChannel();
+  channel.port1.onmessage = () => resolve();
+  channel.port2.postMessage(null);
+});
+// Until `read()` returns `expected` - a rebuild or a restyle may wait for a
+// style update (Blink, WebKit) or a task (Crane) - for at most 500 turns.
+async function eventually(read, expected) {
+  for (let i = 0; i < 500 && read() !== expected; i++) {
+    document.documentElement.offsetHeight;
+    await yieldTask();
+  }
+  return read();
+}
+const style = element => getComputedStyle(element);
+
+promise_test(async t => {
+  fixture(t, `<defs><g class="container"><g id="ref1">
+      <rect class="c1" width="10" height="10" style="fill-opacity: 1"/>${image("c1")}
+    </g></g></defs>
+    <g><use href="#ref1" style="fill: green; fill-opacity: 0"/></g>`);
+  const rect = (await instanceFor("c1")).getRootNode().querySelector(".c1");
+  assert_true(rect.getRootNode() instanceof ShadowRoot, "an instance");
+  assert_equals(style(rect).strokeWidth, "40px", "a document rule matches the instance");
+  assert_equals(style(rect).stroke, "rgb(0, 128, 0)", "'use .c1' and '.container .c1' do not match it");
+  assert_equals(style(rect).fill, "rgb(0, 128, 0)", "fill is inherited from the use element");
+  assert_equals(style(rect).fillOpacity, "1", "its own style attribute");
+  assert_equals(style(rect).opacity, "1", "not the root element");
+}, "the document's rules match an instance in its shadow tree: complex selectors stop at the featureless host (use-inheritance-001)");
+
+promise_test(async t => {
+  fixture(t, `<defs><g class="container"><g id="ref2">
+      <rect class="c2" width="10" height="10"/><rect class="c2b" width="10" height="10"/>${image("c2")}
+    </g></g></defs><use href="#ref2" style="fill: green"/>`);
+  const root = (await instanceFor("c2")).getRootNode();
+  for (const name of ["c2", "c2b"]) {
+    const rect = root.querySelector("." + name);
+    assert_equals(style(rect).stroke, "rgb(0, 128, 0)", name + " stroke");
+    assert_equals(style(rect).fill, "rgb(0, 128, 0)", name + " fill is inherited");
+  }
+}, ":nth-child(of) and :nth-last-child(of) arguments are matched in the shadow tree too (use-inheritance-nth-child-of, -nth-last-child-of)");
+
+for (const [name, change, cls] of [
+  ["id", g => g.setAttribute("id", "renamed"), "c3"],
+  ["class", g => g.setAttribute("class", "marked"), "c3b"],
+  ["attribute", g => g.setAttribute("data-mark", ""), "c3c"],
+]) {
+  promise_test(async t => {
+    const svg = fixture(t, `<defs><g id="ref3${cls}"><g id="no_id${cls}">
+        <rect class="${cls}" width="10" height="10"/>${image(cls)}
+      </g></g></defs><use href="#ref3${cls}"/>`);
+    const before = (await instanceFor(cls)).getRootNode().querySelector("." + cls);
+    assert_equals(style(before).fill, "rgb(0, 0, 0)", "no rule matches yet");
+    const root = before.getRootNode();
+    change(svg.querySelector(`#no_id${cls}`));
+    // The tree is rebuilt in the same shadow root.
+    const read = () => {
+      const rect = root.querySelector("." + cls);
+      return rect ? style(rect).fill : "no instance";
+    };
+    const fill = await eventually(read, "rgb(0, 128, 0)");
+    assert_equals(fill, "rgb(0, 128, 0)", "the instance matches after the change");
+  }, `${name === "id" ? "an" : "a"} ${name} change in the referenced subtree reaches the instances' selector matching (use-element-${name === "attribute" ? "attr" : name}-selector)`);
+}
+
+promise_test(async t => {
+  fixture(t, `<defs><g id="ref4"><rect class="c4" width="10" height="10"/>${image("c4")}</g></defs><use href="#ref4"/>`);
+  const rect = (await instanceFor("c4")).getRootNode().querySelector(".c4");
+  assert_equals(style(rect).stroke, "rgb(0, 128, 0)", "the instance root is cloned with its id");
+  const sheet = document.styleSheets[0];
+  const index = sheet.insertRule(".c4 { fill: green; }", sheet.cssRules.length);
+  t.add_cleanup(() => sheet.deleteRule(index));
+  assert_equals(style(rect).fill, "rgb(0, 128, 0)", "a rule added to the document's sheet applies to the instance");
+}, "the document's sheets stay in effect for the shadow tree as they change");
+
+promise_test(async t => {
+  fixture(t, `<defs><g id="ref7"><rect class="c7" width="10" height="10" style="stroke: green; fill: red"/>${image("c7")}</g></defs><use href="#ref7"/>`);
+  const rect = (await instanceFor("c7")).getRootNode().querySelector(".c7");
+  assert_equals(style(rect).stroke, "rgb(0, 128, 0)", "the style attribute wins a normal rule");
+  assert_equals(style(rect).fill, "rgb(0, 128, 0)", "an important rule wins the style attribute");
+}, "the document's rules enter the cascade in the instance's own tree context");
+
+promise_test(async t => {
+  const host = document.createElement("div");
+  document.body.appendChild(host);
+  t.add_cleanup(() => host.remove());
+  const shadow = host.attachShadow({ mode: "open" });
+  shadow.innerHTML = `<style>.c5 { fill: green; }</style><svg><defs><g id="ref5"><rect class="c5" width="10" height="10"/>${image("c5")}</g></defs><use href="#ref5"/></svg>`;
+  const rect = (await instanceFor("c5")).getRootNode().querySelector(".c5");
+  assert_equals(rect.getRootNode().host.getRootNode(), shadow, "the use element is in the shadow tree");
+  assert_equals(style(rect).fill, "rgb(0, 128, 0)", "the shadow tree's rule");
+  assert_equals(style(rect).stroke, "none", "not the document's");
+}, "a use element in a shadow tree: that tree's rules match its instances");
+
+promise_test(async t => {
+  fixture(t, `<defs><g id="ref6a"><rect class="c6" width="10" height="10"/>${image("c6")}</g><g id="ref6b"><use href="#ref6a"/></g></defs><use href="#ref6b"/>`);
+  // The use inside <defs> builds a tree too; wait for both instances.
+  await instanceFor("c6", 2);
+  const nested = found("c6").find(image => image.getRootNode().host.getRootNode() instanceof ShadowRoot);
+  assert_true(!!nested, "an instance in a nested use tree");
+  assert_equals(style(nested.getRootNode().querySelector(".c6")).fill, "rgb(0, 128, 0)");
+}, "instances in a nested use tree take the document's rules");
+
+promise_test(async t => {
+  // A tree cloned from another document is built once that document has
+  // loaded. Building it, and a DOM change in this document, re-resolve
+  // nothing: an id that moves here cannot change another document's element
+  // (Blink observes an external target through its resource, not through
+  // the id map).
+  const count = () => fired.filter(tag => tag === "e1").length;
+  const before = count();
+  fixture(t, `<use href="svguse1-use-style-external.svg#ext"/>`);
+  for (let i = 0; i < 300 && count() === before; i++) {
+    document.documentElement.offsetHeight;
+    await new Promise(resolve => step_timeout(resolve, 10));
+  }
+  const other = document.createElementNS(SVG, "g");
+  other.id = "ext";
+  fixture(t, "").appendChild(other);
+  for (let i = 0; i < 100; i++) {
+    document.documentElement.offsetHeight;
+    await yieldTask();
+  }
+  assert_equals(count(), before + 1, "one build: one error event from the instance's image");
+}, "an external reference's tree is built once (Firefox; Chrome runs no handler of another document's instances)");
+
+promise_test(async t => {
+  const before = found("e1").length;
+  fixture(t, `<use href="svguse1-use-style-external.svg#ext"/>`);
+  const rect = (await instanceFor("e1", before + 1)).getRootNode().querySelector(".e1");
+  assert_equals(style(rect).fill, "rgb(0, 128, 0)", "the referenced document's rule");
+  assert_equals(style(rect).stroke, "none", "not the referencing document's");
+}, "an external reference: the referenced document's rules apply (Blink, WebKit and the spec; Firefox applies the referencing document's)");
+</script>
+</body>

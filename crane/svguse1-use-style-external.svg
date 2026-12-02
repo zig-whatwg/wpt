@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg">
+  <!-- Referenced by svguse1-use-style-scoping.html: this document's rule
+       applies to the instances a use element clones from it (SVG 2 5.5.3). -->
+  <style>.e1 { fill: green; }</style>
+  <g id="ext">
+    <rect class="e1" width="10" height="10"/>
+    <image href="data:image/png;base64,AAAA" onerror="instanceError(evt.target, 'e1')"/>
+  </g>
+</svg>
