@@ -1,0 +1,93 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Modulepreload referrer policies, each test with an id of its own (lane flakes5)</title>
+<script src="/resources/testharness.js"></script>
+<script src="/resources/testharnessreport.js"></script>
+<script src="/common/utils.js"></script>
+<script>
+window.referrers = {};
+</script>
+</head>
+<body>
+<script>
+// html/semantics/scripting-1/the-script-element/module/modulepreload-referrerpolicy.html,
+// with one change: each test's module URL carries token() (/common/utils.js)
+// instead of the upstream generateUniqueId(), Date.now() plus a random number
+// below 1000. The upstream tests run one after another within a few
+// milliseconds, so two of them get the same id whenever their random parts
+// differ by the milliseconds between them - about 1 in 1000 per pair, and 14
+// of its 21 pairs expect different referrers. The later test then finds the
+// earlier test's module in the module map (HTML "fetch a single module
+// script" step 3/5: a module map entry is reused, nothing is fetched), and
+// window.referrers[uid] still holds the earlier test's referrer: upstream
+// failed 4 of 200 runs at Crane eba5f527f, each with another test's
+// expected referrer as its "got" value (upstream web-platform-tests/wpt#66029).
+// The last test pins that mechanism on purpose, with one URL shared by two
+// policies.
+
+function createModulePreload(url, referrerPolicy = null) {
+  const link = document.createElement('link');
+  link.rel = 'modulepreload';
+  link.href = url;
+  if (referrerPolicy !== null)
+    link.referrerPolicy = referrerPolicy;
+  return link;
+}
+
+function waitForPreload(link) {
+  return new Promise((resolve, reject) => {
+    link.onload = resolve;
+    link.onerror = () => reject(new Error("Modulepreload failed to load"));
+  });
+}
+
+async function preloadThenImport(url, referrerPolicy) {
+  const link = createModulePreload(url, referrerPolicy);
+  const preloadComplete = waitForPreload(link);
+  document.head.appendChild(link);
+  await preloadComplete;
+  await import(url);
+}
+
+promise_test(async t => {
+  const uid = token();
+  const url = `/preload/resources/echo-referrer.py?uid=${uid}`;
+  await import(url);
+  await preloadThenImport(url, null);
+  assert_equals(window.referrers[uid], location.href);
+}, "Modulepreload should use default referrer policy");
+
+const cases = [
+  ['no-referrer', () => ""],
+  ['origin', () => location.origin + "/"],
+  ['same-origin', () => location.href],
+  ['strict-origin', () => location.origin + "/"],
+  ['strict-origin-when-cross-origin', () => location.href],
+  ['unsafe-url', () => location.href],
+];
+for (const [policy, expected] of cases) {
+  promise_test(async t => {
+    const uid = token();
+    const url = `/preload/resources/echo-referrer.py?uid=${uid}`;
+    await preloadThenImport(url, policy);
+    assert_equals(window.referrers[uid], expected());
+  }, `Modulepreload with ${policy} policy sends the referrer the policy gives for a same-origin request`);
+}
+
+promise_test(async t => {
+  // Two modulepreloads of ONE URL with different policies, as the upstream
+  // file's colliding ids make them: the second finds the first's module in
+  // the module map and fetches nothing, so the recorded referrer is the
+  // first one's.
+  const uid = token();
+  const url = `/preload/resources/echo-referrer.py?uid=${uid}`;
+  await preloadThenImport(url, 'no-referrer');
+  assert_equals(window.referrers[uid], "", "the first preload's referrer");
+  await preloadThenImport(url, 'unsafe-url');
+  assert_equals(window.referrers[uid], "", "the second preload fetched nothing: the module map had the URL");
+}, "A second modulepreload of a URL already in the module map fetches nothing");
+</script>
+</body>
+</html>
