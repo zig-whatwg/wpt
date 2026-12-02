@@ -22,7 +22,7 @@ test(() => {
   assert_equals(n.image, "");
   assert_equals(n.icon, "");
   assert_equals(n.badge, "");
-  assert_array_equals(n.vibrate, []);
+  assert_false("vibrate" in n, "vibrate is gone (whatwg/notifications 7dc3884)");
   assert_greater_than_equal(n.timestamp, before - 1, "timestamp after the call");
   assert_less_than_equal(n.timestamp, after + 1, "timestamp before the return");
   assert_false(n.renotify);
@@ -68,17 +68,20 @@ test(() => {
 }, "data is StructuredSerializeForStorage of the option, deserialized once");
 
 test(() => {
-  const n = new Notification("T", { vibrate: [20000, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11] });
-  assert_array_equals(n.vibrate, [10000, 1, 2, 3, 4, 5, 6, 7, 8, 9]);
-  assert_true(Object.isFrozen(n.vibrate));
-  assert_equals(n.vibrate, n.vibrate, "[SameObject]");
-  assert_array_equals(new Notification("T", { vibrate: 300 }).vibrate, [300]);
+  // whatwg/notifications 7dc3884 (2026-10-14) removed Notification's vibrate
+  // feature: the option is not a NotificationOptions member, so it is never
+  // read, and there is no vibrate attribute.
+  assert_false("vibrate" in Notification.prototype);
+  let read = false;
+  const n = new Notification("T", { get vibrate() { read = true; return [100]; } });
+  assert_false(read, "options.vibrate is not read");
+  assert_false("vibrate" in n);
   assert_true(Object.isFrozen(n.actions));
   assert_equals(n.actions, n.actions, "[SameObject]");
-}, "vibrate is the validated and normalized pattern, frozen");
+}, "vibrate is not an option or an attribute; actions is frozen and the same object");
 
 test(() => {
-  assert_throws_js(TypeError, () => new Notification("T", { silent: true, vibrate: [100] }));
+  new Notification("T", { silent: true, vibrate: [100] }); // no TypeError: the step went with vibrate
   assert_throws_js(TypeError, () => new Notification("T", { renotify: true }));
   assert_throws_js(TypeError, () => new Notification("T", { actions: [{ action: "a", title: "A" }] }));
   assert_throws_dom("DataCloneError", () => new Notification("T", { data: () => {} }));
