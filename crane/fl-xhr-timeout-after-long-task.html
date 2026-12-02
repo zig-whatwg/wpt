@@ -6,24 +6,42 @@
 <script src="/resources/testharness.js"></script>
 <script src="/resources/testharnessreport.js"></script>
 <script>
-// xhr/xhr-timeout-longtask.any.js, twenty times in one page. The response
-// (/xhr/resources/delay.py, 100 ms) is complete long before the 150 ms
-// timeout; the 200 ms long task only keeps the page from hearing it. The
-// fetch runs in parallel, so it ends first and there is no timeout - in
-// every run. Crane read nothing while the task ran, and wptserve writes its
-// header block a line at a time, so the rest of it came out only after
-// Crane's first read, one round trip after the timer's single network step:
-// the file passed or failed by where the peer's delayed-ACK tick fell.
+// xhr/xhr-timeout-longtask.any.js, twenty times in one page: the response is
+// complete long before the timeout, the timeout's deadline passes while a
+// long task holds the page, and there is no timeout. XHR send() runs the
+// timeout "in parallel": "Wait until either req's done flag is set or this's
+// timeout milliseconds have passed since now. If req's done flag is unset,
+// then set this's timed out flag and terminate this's fetch controller." The
+// done flag is the fetch's, set when the network has the whole response,
+// whatever the page's thread is doing. So the answer depends on one thing
+// only: whether the network had the response by the deadline.
+//
+// Crane once read nothing while a task ran, and wptserve writes its header
+// block a line at a time, so the rest of it came out only after Crane's
+// first read, after the long task and past the deadline: the file passed or
+// failed by where the peer's delayed-ACK tick fell. That regression still
+// fails here, because the deadline passes inside the long task.
+//
+// The margins are wide on purpose (queue 110, GitHub #8). The upstream file
+// gives the server 100 ms against a 150 ms timeout. On a heavily
+// oversubscribed host (server1 running other lanes' WPT and builds beside
+// this one) a request was sometimes not even handled by the server 200 ms
+// after it was sent, on main and on the network-thread tip alike. By the
+// spec's own steps that is a correct timeout, so the test was asserting a
+// scheduling margin the spec does not promise, twenty times over. Here the
+// server answers at once (10 ms), the timeout is 400 ms and the long task
+// 500 ms. That leaves the network ~390 ms of slack, while the deadline still
+// falls inside the task.
 function oneRun(i) {
   return new Promise((resolve, reject) => {
     const client = new XMLHttpRequest();
-    client.open("GET", "/xhr/resources/delay.py?ms=100", true);
-    client.timeout = 150;
+    client.open("GET", "/xhr/resources/delay.py?ms=10", true);
+    client.timeout = 400;
     client.ontimeout = () => reject(new Error(`run ${i}: timeout fired`));
     client.onloadend = () => resolve(client.status);
     client.send();
     const start = performance.now();
-    while (performance.now() - start < 200) { }
+    while (performance.now() - start < 500) { }
   });
 }
 
