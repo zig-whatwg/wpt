@@ -1,0 +1,87 @@
+<!doctype html>
+<meta charset=utf-8>
+<title>Scroll methods return Promise&lt;ScrollResult&gt;, settled in a DOM manipulation task</title>
+<!--
+CSSOM View (csswg-drafts PR #12355 and #14556): window.scroll/scrollTo/scrollBy
+and element.scroll/scrollTo/scrollBy/scrollIntoView return a promise resolved
+with a ScrollResult - { interrupted: false } for a scroll that completed.
+Chrome 157/158 ships it (Firefox 161 and Safari 27.0.1 return undefined); its
+ScrollPromiseResolver resolves in a task it posts on the DOM manipulation task
+source on every path (scroll_promise_resolver.cc ResolvePromiseIfIdle) and
+never once the execution context is gone. Lane codegen1, rulings codegen1-4/-5.
+-->
+<script src="/resources/testharness.js"></script>
+<script src="/resources/testharnessreport.js"></script>
+<style>#filler { height: 10000px; width: 10000px }</style>
+<div id=target>x</div>
+<div id=filler></div>
+<script>
+"use strict";
+
+function checkResult(value) {
+  assert_equals(Object.getPrototypeOf(value), Object.prototype, "an ordinary object");
+  assert_array_equals(Object.keys(value), ["interrupted"]);
+  assert_equals(value.interrupted, false);
+}
+
+const calls = {
+  "window.scroll(options)": () => window.scroll({ top: 0 }),
+  "window.scroll(x, y)": () => window.scroll(0, 0),
+  "window.scrollTo(options)": () => window.scrollTo({ top: 0 }),
+  "window.scrollTo(x, y)": () => window.scrollTo(0, 0),
+  "window.scrollBy(options)": () => window.scrollBy({ top: 0 }),
+  "window.scrollBy(x, y)": () => window.scrollBy(0, 0),
+  "element.scroll(options)": () => target.scroll({ top: 5 }),
+  "element.scroll(x, y)": () => target.scroll(0, 5),
+  "element.scrollTo(options)": () => target.scrollTo({ top: 5 }),
+  "element.scrollTo(x, y)": () => target.scrollTo(0, 5),
+  "element.scrollBy(options)": () => target.scrollBy({ top: 5 }),
+  "element.scrollBy(x, y)": () => target.scrollBy(0, 5),
+  "element.scrollIntoView()": () => target.scrollIntoView(),
+  "element.scrollIntoView(false)": () => target.scrollIntoView(false),
+  "detached element.scrollTo": () => document.createElement("div").scrollTo(0, 5),
+};
+
+for (const [label, call] of Object.entries(calls)) {
+  promise_test(async () => {
+    const promise = call();
+    assert_true(promise instanceof Promise, "a Promise");
+    checkResult(await promise);
+  }, `${label} returns a promise resolved with a non-interrupted ScrollResult`);
+
+  promise_test(async () => {
+    // Not in the call and not in a microtask: three levels of microtasks
+    // queued after the call run before it settles (a task; which task source
+    // runs first is the event loop's to pick - HTML 8.1.7.3 step 2.1).
+    const order = [];
+    const settled = call().then(() => order.push("settled"));
+    queueMicrotask(() => order.push("microtask"));
+    queueMicrotask(() => queueMicrotask(() => queueMicrotask(() => order.push("microtask depth 3"))));
+    await settled;
+    assert_array_equals(order, ["microtask", "microtask depth 3", "settled"]);
+  }, `${label} settles in a task, after the microtasks queued after the call`);
+}
+
+promise_test(async () => {
+  window.scrollTo(0, 0);
+  await document.documentElement.scrollTo(0, 30);
+  assert_equals(window.scrollY, 30, "the root element scrolls the viewport");
+  await document.documentElement.scrollBy(0, 12);
+  assert_equals(window.scrollY, 42, "scrollBy adds the viewport's position");
+  window.scrollTo(0, 0);
+}, "documentElement.scrollTo and scrollBy move the viewport");
+
+promise_test(async t => {
+  const frame = document.createElement("iframe");
+  await new Promise(resolve => { frame.onload = resolve; document.body.append(frame); });
+  const w = frame.contentWindow;
+  const element = frame.contentDocument.body;
+  frame.remove();
+  let settled = 0;
+  for (const promise of [w.scrollTo(0, 5), element.scrollTo(0, 5)]) {
+    if (promise && typeof promise.then === "function") promise.then(() => settled++, () => settled++);
+  }
+  for (let i = 0; i < 5; ++i) await new Promise(resolve => t.step_timeout(resolve, 0));
+  assert_equals(settled, 0, "never settled once its realm's document is gone");
+}, "A scroll promise of a removed iframe's realm never settles");
+</script>
