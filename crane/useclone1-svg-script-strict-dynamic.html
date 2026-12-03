@@ -1,0 +1,48 @@
+<!DOCTYPE html>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="script-src 'nonce-abc' 'strict-dynamic'">
+<title>Crane: 'strict-dynamic' blocks a parser-inserted external SVG script</title>
+<link rel="help" href="https://w3c.github.io/webappsec-csp/#strict-dynamic-usage">
+<link rel="help" href="https://html.spec.whatwg.org/multipage/scripting.html#prepare-the-script-element">
+<!-- CSP3 'strict-dynamic': a script whose request's parser metadata is
+     "parser-inserted" is not allowed by it; one a trusted script inserts
+     is. An SVG script element is HTML's (SVG 2 15.2): parsed, or written by
+     document.write, it is parser-inserted, and so is its fetch. Probed
+     2026-12-02: headless Chrome 157 and Firefox 161 pass both cases; all
+     three browsers pass the written case's upstream form
+     (svg/struct/scripted/use-script-not-executed.html, "... don't bypass
+     'strict-dynamic'", wpt.fyi 8becd6459e). Ruling useclone1-6. -->
+<script nonce="abc" src="/resources/testharness.js"></script>
+<script nonce="abc" src="/resources/testharnessreport.js"></script>
+<script nonce="abc">
+  window.svgStrictDynamicRuns = [];
+</script>
+<svg><script data-case="parsed" href="useclone1-svg-script-strict-dynamic.js"></script></svg>
+<script nonce="abc">
+  document.write('<svg><script data-case="written" href="useclone1-svg-script-strict-dynamic.js"></scr' + 'ipt></svg>');
+</script>
+<script nonce="abc">
+  const loaded = new Promise(resolve => window.addEventListener("load", resolve));
+  promise_test(async () => {
+    await loaded;
+    await new Promise(resolve => step_timeout(resolve, 100));
+    assert_false(svgStrictDynamicRuns.includes("parsed"), "the parsed SVG script did not run");
+    assert_false(svgStrictDynamicRuns.includes("written"), "the written SVG script did not run");
+  }, "a parser-inserted external SVG script is not allowed by 'strict-dynamic'");
+
+  promise_test(async t => {
+    const script = document.createElementNS("http://www.w3.org/2000/svg", "script");
+    script.setAttribute("data-case", "inserted");
+    script.setAttribute("href", "useclone1-svg-script-strict-dynamic.js");
+    const ran = new Promise((resolve, reject) => {
+      script.addEventListener("load", resolve);
+      script.addEventListener("error", () => reject(new Error("error event")));
+    });
+    const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    document.body.appendChild(svg);
+    t.add_cleanup(() => svg.remove());
+    svg.appendChild(script);
+    await ran;
+    assert_true(svgStrictDynamicRuns.includes("inserted"), "the script-inserted SVG script ran");
+  }, "an external SVG script a trusted script inserts is allowed by 'strict-dynamic'");
+</script>

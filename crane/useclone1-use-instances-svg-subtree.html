@@ -1,0 +1,215 @@
+<!DOCTYPE html>
+<meta charset="utf-8">
+<title>Crane: a use element instances every SVG element of its referenced subtree but foreignObject (SVG 2 5.5.1)</title>
+<link rel="help" href="https://svgwg.org/svg2-draft/struct.html#UseShadowTree">
+<link rel="help" href="https://github.com/w3c/svgwg/issues/876">
+<!-- SVG 2 5.5.1: "Previous versions of SVG restricted the contents of the
+     shadow tree to SVG graphics elements. This specification allows any
+     valid SVG document subtree to be cloned"; "within a use-element shadow
+     tree, script elements are inert". The instances are reached through the
+     error events of cloned <image> elements whose data cannot decode (as
+     crane/blk9-svg-use-shadow-tree.html does): evt.target is the instance in
+     Chrome and Firefox, and the instance tree is walked from it.
+     Golden rule 2 (rulings useclone1-1..4):
+     - every SVG element is instanced (spec; Firefox same-document, Gecko
+       SVGUseElement.cpp RemoveForbiddenNodes; Blink lags - crbug 386610909,
+       WPT 1682bdf5b4 - and instances its SVG 1.1 list only);
+     - foreignObject and every element outside SVG are not: all three
+       browsers leave them out on purpose (Gecko bug 2080652, "Matches other
+       engines"; Blink IsDisallowedElement; WebKit isDisallowedElement;
+       svgwg#876);
+     - another document's subtree follows the same rule (spec; Firefox keeps
+       graphics elements only there, by a pref, while Blink lags);
+     - the referenced element may be any SVG element but foreignObject (spec;
+       Firefox wants a graphics element, Blink and WebKit their lists);
+     - an instanced <style> makes no style sheet (all three: Gecko LinkStyle
+       disables it, Blink and WebKit never clone it) and a <script> is inert,
+       however it got into the tree (spec; Gecko ScriptElement::
+       MaybeProcessScript).
+     Probed 2026-12-02 (headless Chrome 157, Firefox 161; Safari cannot be
+     probed this way - WebKit retargets an instance's events to the element
+     it was cloned from): Firefox passes every case but the linearGradient
+     and title referenced elements (it wants a graphics element) and the
+     other document's (graphics elements only there); Chrome passes the
+     foreignObject cases, the title referenced element and the never-started
+     script, and runs the scripts inserted into the instance tree. -->
+<script src="/resources/testharness.js"></script>
+<script src="/resources/testharnessreport.js"></script>
+<style>
+  image.k { stroke-width: 3px }
+</style>
+<body>
+<script>
+const SVG = "http://www.w3.org/2000/svg";
+const HTML = "http://www.w3.org/1999/xhtml";
+const BAD = "data:image/png;base64,AAAA";
+const seen = new Map();
+// Recorded when the error fires: an instance is in a shadow root then.
+window.instanceError = (key, image) => {
+  if (image.getRootNode() instanceof ShadowRoot) seen.set(key, image);
+};
+// Blink rebuilds a use tree at its next style update: force one.
+const settle = () => new Promise(resolve => step_timeout(resolve, 100)).then(() => {
+  document.documentElement.offsetHeight;
+  return new Promise(resolve => step_timeout(resolve, 100));
+});
+let fixtureCount = 0;
+function fixture(t) {
+  const svg = document.createElementNS(SVG, "svg");
+  svg.id = "fixture-" + fixtureCount++;
+  document.body.appendChild(svg);
+  t.add_cleanup(() => svg.remove());
+  return svg;
+}
+function svgElement(name, attributes = {}) {
+  const element = document.createElementNS(SVG, name);
+  for (const [key, value] of Object.entries(attributes)) element.setAttribute(key, value);
+  return element;
+}
+function image(key) {
+  return svgElement("image", { href: BAD, class: "k", onerror: `instanceError(${JSON.stringify(key)}, evt.target)` });
+}
+function use(href) {
+  return svgElement("use", { href });
+}
+
+// 1. Every SVG element of the referenced subtree is instanced.
+const KINDS = ["defs", "linearGradient", "pattern", "mask", "clipPath", "marker", "filter", "view",
+               "style", "script", "animate", "unknownelement"];
+for (const kind of KINDS) {
+  promise_test(async t => {
+    const svg = fixture(t);
+    const g = svgElement("g", { id: `${svg.id}-g` });
+    g.appendChild(svgElement(kind, kind === "script" ? { type: "text/x-not-js" } : {}));
+    g.appendChild(image(`kind-${kind}`));
+    svg.appendChild(g);
+    svg.appendChild(use(`#${g.id}`));
+    await settle();
+    const instance = seen.get(`kind-${kind}`);
+    assert_true(!!instance, "the tree was built");
+    const previous = instance.previousElementSibling;
+    assert_true(!!previous, `<${kind}> is instanced before the image`);
+    assert_equals(previous.localName, kind);
+    assert_equals(previous.namespaceURI, SVG);
+  }, `<${kind}> in the referenced subtree is instanced`);
+}
+
+// 2. foreignObject, and anything outside SVG, is not.
+promise_test(async t => {
+  const svg = fixture(t);
+  const g = svgElement("g", { id: `${svg.id}-g` });
+  const foreign = svgElement("foreignObject");
+  foreign.appendChild(document.createElementNS(HTML, "div"));
+  g.appendChild(foreign);
+  g.appendChild(document.createElementNS(HTML, "span"));
+  g.appendChild(image("foreign"));
+  svg.appendChild(g);
+  svg.appendChild(use(`#${g.id}`));
+  await settle();
+  const instance = seen.get("foreign");
+  assert_true(!!instance, "the tree was built");
+  assert_array_equals(Array.from(instance.parentNode.children, child => child.localName), ["image"],
+                      "foreignObject and the HTML element are left out");
+}, "foreignObject and elements outside the SVG namespace are not instanced");
+
+promise_test(async t => {
+  const svg = fixture(t);
+  const foreign = svgElement("foreignObject", { id: `${svg.id}-fo` });
+  foreign.appendChild(image("foreign-root"));
+  svg.appendChild(foreign);
+  svg.appendChild(use(`#${foreign.id}`));
+  await settle();
+  assert_false(seen.has("foreign-root"), "no tree");
+}, "a foreignObject referenced element builds no tree");
+
+// 3. The referenced element itself may be any SVG element but foreignObject.
+for (const kind of ["linearGradient", "defs", "title"]) {
+  promise_test(async t => {
+    const svg = fixture(t);
+    const referenced = svgElement(kind, { id: `${svg.id}-r` });
+    referenced.appendChild(image(`root-${kind}`));
+    svg.appendChild(referenced);
+    svg.appendChild(use(`#${referenced.id}`));
+    await settle();
+    const instance = seen.get(`root-${kind}`);
+    assert_true(!!instance, "the tree was built");
+    assert_equals(instance.parentNode.localName, kind, "the instance root");
+    assert_equals(instance.parentNode.parentNode, instance.getRootNode(), "a child of the shadow root");
+  }, `a <${kind}> referenced element is instanced`);
+}
+
+// 4. An instanced <style> makes no style sheet: its :host rule does not
+// reach the use element, nor its other rules the instances.
+promise_test(async t => {
+  const svg = fixture(t);
+  const g = svgElement("g", { id: `${svg.id}-g` });
+  const style = svgElement("style");
+  style.textContent = ":host { stroke-width: 9px } image.k { stroke-width: 13px }";
+  g.appendChild(style);
+  g.appendChild(image("style"));
+  svg.appendChild(g);
+  // The original's sheet is the document's; disabled, it applies nowhere.
+  style.sheet.disabled = true;
+  const user = use(`#${g.id}`);
+  svg.appendChild(user);
+  await settle();
+  const instance = seen.get("style");
+  assert_true(!!instance, "the tree was built");
+  assert_equals(instance.previousElementSibling && instance.previousElementSibling.localName, "style",
+                "the style element is instanced");
+  assert_equals(getComputedStyle(user).strokeWidth, "1px", "no :host rule reaches the use element");
+  assert_equals(getComputedStyle(instance).strokeWidth, "3px", "the instance matches the document's rules only");
+}, "an instanced style element makes no style sheet");
+
+// 5. Scripts are inert.
+promise_test(async t => {
+  window.clonedScriptRuns = 0;
+  const svg = fixture(t);
+  const g = svgElement("g", { id: `${svg.id}-g` });
+  const script = svgElement("script", { type: "text/x-not-js" });
+  script.textContent = "window.clonedScriptRuns++";
+  g.appendChild(script);
+  g.appendChild(image("script"));
+  svg.appendChild(g);
+  // Not started: the instance is cloned with "already started" unset.
+  script.setAttribute("type", "text/javascript");
+  svg.appendChild(use(`#${g.id}`));
+  await settle();
+  assert_true(seen.has("script"), "the tree was built");
+  assert_equals(window.clonedScriptRuns, 0, "the instanced script does not run");
+}, "an instanced script that never started stays inert");
+
+promise_test(async t => {
+  window.insertedScriptRuns = 0;
+  const svg = fixture(t);
+  const g = svgElement("g", { id: `${svg.id}-g` });
+  g.appendChild(image("insert"));
+  svg.appendChild(g);
+  svg.appendChild(use(`#${g.id}`));
+  await settle();
+  const instance = seen.get("insert");
+  assert_true(!!instance, "the tree was built");
+  const svgScript = svgElement("script");
+  svgScript.textContent = "window.insertedScriptRuns++";
+  instance.parentNode.appendChild(svgScript);
+  const htmlScript = document.createElement("script");
+  htmlScript.textContent = "window.insertedScriptRuns++";
+  instance.parentNode.appendChild(htmlScript);
+  await settle();
+  assert_equals(window.insertedScriptRuns, 0, "scripts inserted into the instance tree do not run");
+}, "a script inserted into a use-element shadow tree stays inert");
+
+// 6. Another document's subtree: the same rule.
+promise_test(async t => {
+  const svg = fixture(t);
+  svg.appendChild(use("useclone1-use-instances-external.svg#ext"));
+  await new Promise(resolve => step_timeout(resolve, 500));
+  await settle();
+  const instance = seen.get("external");
+  assert_true(!!instance, "the tree was built");
+  assert_array_equals(Array.from(instance.parentNode.children, child => child.localName),
+                      ["linearGradient", "style", "script", "image"],
+                      "every SVG element but foreignObject");
+}, "another document's subtree is instanced by the same rule");
+</script>
+</body>

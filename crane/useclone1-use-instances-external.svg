@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg">
+  <!-- Referenced by useclone1-use-instances-svg-subtree.html: every SVG
+       element of this subtree but foreignObject is instanced (SVG 2 5.5.1;
+       rulings useclone1-1, -2). -->
+  <g id="ext">
+    <linearGradient/>
+    <style>.unused { fill: red; }</style>
+    <script type="text/x-not-js">window.externalScriptRuns = (window.externalScriptRuns || 0) + 1;</script>
+    <foreignObject><div xmlns="http://www.w3.org/1999/xhtml">html</div></foreignObject>
+    <image href="data:image/png;base64,AAAA" onerror="instanceError('external', evt.target)"/>
+  </g>
+</svg>

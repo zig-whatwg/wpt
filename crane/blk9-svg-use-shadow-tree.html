@@ -5,9 +5,13 @@
 <!-- Instances are seen through the error events of cloned <image> elements
      whose data cannot decode: the clone's onerror attribute is cloned with
      it, and evt.target there is the instance. Blink SVGUseElement
-     (core/svg/svg_use_element.cc): a closed user-agent shadow root, an
-     allow-listed clone of the referenced subtree, rebuilt when the
-     referenced subtree changes and not when an instance does. -->
+     (core/svg/svg_use_element.cc): a closed user-agent shadow root, a
+     clone of the referenced subtree, rebuilt when the referenced subtree
+     changes and not when an instance does. The clone holds every SVG
+     element but foreignObject (SVG 2 5.5.1, as Firefox instances a
+     same-document subtree; Blink still clones SVG 1.1's list - crbug
+     386610909 - so Chrome fails "scripts are inert: instanced, never run";
+     crane/useclone1-use-instances-svg-subtree.html has the rest). -->
 <script src="/resources/testharness.js"></script>
 <script src="/resources/testharnessreport.js"></script>
 <body>
@@ -71,8 +75,8 @@ promise_test(async t => {
   assert_equals(instances().length, 1, "the tree was built");
   assert_equals(window.useScriptRan, 0, "a script in the referenced subtree does not run in the instance");
   const root = instances()[0].getRootNode();
-  assert_equals(root.querySelectorAll("script").length, 0, "the script element is not instanced");
-}, "scripts are inert: not instanced");
+  assert_equals(root.querySelectorAll("script").length, 1, "the script element is instanced");
+}, "scripts are inert: instanced, never run");
 
 promise_test(async t => {
   seen.length = 0;
@@ -131,10 +135,13 @@ promise_test(async t => {
 
 promise_test(async t => {
   seen.length = 0;
-  svgFixture(t, `<defs><foreignObject id="d1"><div>html</div></foreignObject><g id="d2"><foreignObject><img></foreignObject><image href="${BAD}" onerror="instanceError(evt.target)"/></g></defs><use href="#d1"/><use href="#d2"/>`);
+  svgFixture(t, `<defs><foreignObject id="d1"><div>html</div></foreignObject><g id="d2"><foreignObject><img></foreignObject><desc/><image href="${BAD}" onerror="instanceError(evt.target)"/></g></defs><use href="#d1"/><use href="#d2"/>`);
   await settle();
-  assert_equals(instances().length, 1, "only the allowed elements of d2");
-  assert_equals(instances()[0].getRootNode().querySelector("foreignObject"), null, "foreignObject is not instanced");
-}, "disallowed elements are not instanced");
+  assert_equals(instances().length, 1, "d1 builds nothing; d2 builds one tree");
+  const root = instances()[0].getRootNode();
+  assert_equals(root.querySelector("foreignObject"), null, "foreignObject is not instanced");
+  assert_equals(root.querySelector("img"), null, "nor what it holds");
+  assert_not_equals(root.querySelector("desc"), null, "the other SVG elements are");
+}, "foreignObject is not instanced");
 </script>
 </body>
