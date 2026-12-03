@@ -1,0 +1,48 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>navigate() state is ignored for cross-document navigations</title>
+<link rel="help" href="https://html.spec.whatwg.org/multipage/nav-history-apis.html#dom-navigation-navigate">
+<link rel="help" href="https://github.com/web-platform-tests/wpt/pull/64000">
+<meta name="variant" content="?history=push">
+<meta name="variant" content="?history=replace">
+<script src="/resources/testharness.js"></script>
+<script src="/resources/testharnessreport.js"></script>
+<!--
+  HTML navigate(): the navigationAPIState reaches the navigate event's
+  destination (step 22.3-22.4) and a fragment navigation's entry ("navigate
+  to a fragment" step 3), but the cross-document historyEntry (step 24.6) has
+  only a URL and a document state: navigate()'s domintro, "It will be ignored
+  for navigations that end up cross-document" (WICG/navigation-api#98).
+  Chrome 157 and Safari 27 pass (Blink DocumentLoader copies the old item's
+  navigation API state only for fragment and same-origin reload commits;
+  WebKit's NavigationAPIMethodTracker sets an entry's state only at its
+  committed-to entry); Firefox 161 keeps the state (SessionHistoryInfo takes
+  the load state's navigation API state). Spec + 2 of 3: Crane follows them.
+  The same assertions as upstream PR wpt#64000 (open), adding
+  entries()[0]'s state for "push".
+-->
+<iframe id="i" src="/common/blank.html"></iframe>
+<script>
+promise_test(async t => {
+  await new Promise(resolve => window.onload = resolve);
+  const history = new URLSearchParams(location.search).get("history");
+  const iframe = document.getElementById("i");
+
+  let destinationState;
+  iframe.contentWindow.navigation.onnavigate = t.step_func(e => {
+    assert_false(e.destination.sameDocument);
+    destinationState = e.destination.getState();
+  });
+  iframe.contentWindow.navigation.navigate("/common/blank.html?1", { history, state: { key: "value" } });
+  await new Promise(resolve => iframe.onload = resolve);
+
+  assert_equals(destinationState?.key, "value", "destination.getState()");
+  assert_equals(iframe.contentWindow.location.search, "?1");
+  assert_equals(iframe.contentWindow.navigation.currentEntry.getState(), undefined, "currentEntry.getState()");
+  assert_equals(iframe.contentWindow.navigation.activation.entry.getState(), undefined, "activation.entry.getState()");
+  if (history === "push") {
+    assert_equals(iframe.contentWindow.navigation.entries().length, 2);
+    assert_equals(iframe.contentWindow.navigation.entries()[0].getState(), undefined, "the previous entry's state");
+  }
+}, "navigate() state is ignored for cross-document navigations");
+</script>
