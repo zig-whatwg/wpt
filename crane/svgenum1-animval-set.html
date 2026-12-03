@@ -1,0 +1,68 @@
+<!DOCTYPE html>
+<meta charset="utf-8">
+<title>SVGAnimatedEnumeration animVal follows a running &lt;set&gt; (lane svgenum1)</title>
+<link rel="help" href="https://w3c.github.io/svgwg/svg2-draft/types.html#InterfaceSVGAnimatedEnumeration">
+<link rel="help" href="https://svgwg.org/specs/animations/#SetElement">
+<script src="/resources/testharness.js"></script>
+<script src="/resources/testharnessreport.js"></script>
+<body>
+<script>
+"use strict";
+// SVG 2 4.6 calls animVal an alias of baseVal; Chrome, Firefox and Safari
+// all report the animated value instead (svg/animations/svgenum-animation-*.html
+// pass in all three), and Crane follows them (golden rule 2, ruling svgenum1-3).
+// <set> only: Crane's SMIL takes 'to' values (set and to-animations).
+
+function fragment(markup) {
+  const div = document.createElement("div");
+  div.innerHTML = markup;
+  return div;
+}
+
+function nextEvent(target, type) {
+  return new Promise(resolve => target.addEventListener(type, resolve, { once: true }));
+}
+
+promise_test(async t => {
+  if (document.readyState !== "complete")
+    await new Promise(resolve => window.addEventListener("load", resolve, { once: true }));
+}, "setup: the document's load (the timelines begin)");
+
+promise_test(async t => {
+  const div = fragment(`<svg><path id="p" d="M0 0 L10 0"/><text><textPath href="#p" method="align">x<set attributeName="method" to="stretch" begin="0s" dur="0.2s"/></textPath></text></svg>`);
+  t.add_cleanup(() => div.remove());
+  const textPath = div.querySelector("textPath");
+  const set = div.querySelector("set");
+  const method = textPath.method;
+  assert_equals(method.animVal, SVGTextPathElement.TEXTPATH_METHODTYPE_ALIGN, "not animated while disconnected");
+  const begin = nextEvent(set, "beginEvent");
+  const end = nextEvent(set, "endEvent");
+  document.body.appendChild(div);
+  await begin;
+  assert_equals(method.animVal, SVGTextPathElement.TEXTPATH_METHODTYPE_STRETCH, "animVal is the set keyword's value");
+  assert_equals(method.baseVal, SVGTextPathElement.TEXTPATH_METHODTYPE_ALIGN, "baseVal is not");
+  assert_equals(textPath.getAttribute("method"), "align", "the attribute is not");
+  await end;
+  assert_equals(method.animVal, SVGTextPathElement.TEXTPATH_METHODTYPE_ALIGN, "fill=remove: the value goes at the end");
+}, "a <set> of method: animVal reads the animated keyword, baseVal the attribute");
+
+promise_test(async t => {
+  const div = fragment(`<svg><marker orient="45deg"><set attributeName="orient" to="auto-start-reverse" begin="0s"/></marker></svg>`);
+  t.add_cleanup(() => div.remove());
+  const marker = div.querySelector("marker");
+  const set = div.querySelector("set");
+  const begin = nextEvent(set, "beginEvent");
+  document.body.appendChild(div);
+  await begin;
+  assert_equals(marker.orientType.animVal, SVGMarkerElement.SVG_MARKER_ORIENT_AUTO_START_REVERSE, "animated type");
+  assert_equals(marker.orientType.baseVal, SVGMarkerElement.SVG_MARKER_ORIENT_ANGLE, "base type");
+}, "a <set> of orient: orientType.animVal reads the animated value's type");
+
+test(() => {
+  const textPath = document.createElementNS("http://www.w3.org/2000/svg", "textPath");
+  assert_equals(textPath.side, textPath.side, "[SameObject]");
+  textPath.side.baseVal = SVGTextPathElement.TEXTPATH_SIDETYPE_RIGHT;
+  assert_equals(textPath.getAttribute("side"), "right");
+  assert_equals(textPath.side.animVal, SVGTextPathElement.TEXTPATH_SIDETYPE_RIGHT, "no animation: animVal is baseVal");
+}, "with no animation animVal equals baseVal");
+</script>
