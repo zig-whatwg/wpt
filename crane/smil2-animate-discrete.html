@@ -1,0 +1,131 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>SMIL animate: discrete values of strings and keyword properties (lane smil2, #89)</title>
+<!--
+  SMIL Animation 3.2.2-3.2.3 and SVG Animations 2 2.10: the animation function
+  of <animate> for a target type with no addition (a string attribute, a CSS
+  keyword property), which is animated discretely whatever calcMode says;
+  SVG's discrete to-animation (the underlying value for the first half);
+  keyTimes; the "no effect" errors (3.4); the sandwich (3.5). Driven with
+  pauseAnimations + setCurrentTime, as svg/animations/ does.
+-->
+<script src="/resources/testharness.js"></script>
+<script src="/resources/testharnessreport.js"></script>
+<svg id="svg" width="100" height="100">
+  <rect id="values" class="base" width="10" height="10">
+    <animate attributeName="class" values="a;b;c;d" calcMode="linear" dur="4s" fill="freeze"/>
+  </rect>
+  <rect id="to" class="base" width="10" height="10">
+    <animate attributeName="class" to="end" dur="4s"/>
+  </rect>
+  <rect id="keytimes" class="base" width="10" height="10">
+    <animate attributeName="class" from="x" to="y" keyTimes="0; 0.25" calcMode="discrete" dur="4s"/>
+  </rect>
+  <rect id="keytimes-values" class="base" width="10" height="10">
+    <animate attributeName="class" values="p;q;r" keyTimes="0; 0.1; 0.2" calcMode="discrete" dur="10s"/>
+  </rect>
+  <rect id="linear-keytimes" class="base" width="10" height="10">
+    <animate attributeName="class" values="p;q;r" keyTimes="0; 0.1; 0.2" dur="10s"/>
+  </rect>
+  <rect id="bad-keytimes" class="base" width="10" height="10">
+    <animate attributeName="class" values="p;q" keyTimes="0; 0.5; 1" dur="4s"/>
+  </rect>
+  <rect id="by" class="base" width="10" height="10">
+    <animate attributeName="class" by="x" dur="4s"/>
+  </rect>
+  <rect id="sandwich" class="base" width="10" height="10">
+    <animate attributeName="class" values="low" begin="0s" dur="10s"/>
+    <animate attributeName="class" values="high" begin="1s" dur="2s"/>
+  </rect>
+  <rect id="visibility" width="10" height="10" fill="green">
+    <animate attributeName="visibility" values="visible ; hidden ; visible" calcMode="linear" dur="6s"/>
+  </rect>
+  <rect id="linecap" width="10" height="10" stroke-linecap="butt">
+    <animate attributeName="stroke-linecap" from="round" to="square" dur="10s"/>
+  </rect>
+  <rect id="bad-value" width="10" height="10" stroke-linecap="butt">
+    <animate attributeName="stroke-linecap" values="round;nonsense" dur="4s"/>
+  </rect>
+  <rect id="color-discrete" width="10" height="10" color="rgb(128, 255, 255)">
+    <animate attributeName="color" from="rgb(255, 0, 0)" to="rgb(0, 255, 255)" calcMode="discrete" dur="4s"/>
+  </rect>
+</svg>
+<script>
+const svg = document.getElementById("svg");
+const cls = id => document.getElementById(id).className.animVal;
+const style = (id, p) => getComputedStyle(document.getElementById(id)).getPropertyValue(p);
+
+function at(seconds) {
+  svg.setCurrentTime(seconds);
+}
+
+// The timelines begin once the document has loaded: start after the load
+// event and a frame, as svg/animations/scripted/ tests do.
+promise_setup(() => new Promise(resolve => window.addEventListener("load", () => {
+  svg.pauseAnimations();
+  requestAnimationFrame(() => requestAnimationFrame(resolve));
+}, {once: true})));
+
+promise_test(async () => {
+  // A string has no addition: calcMode="linear" is ignored, one equal period per value.
+  at(0.5); assert_equals(cls("values"), "a");
+  at(1.5); assert_equals(cls("values"), "b");
+  at(2.5); assert_equals(cls("values"), "c");
+  at(3.5); assert_equals(cls("values"), "d");
+  at(5);   assert_equals(cls("values"), "d", "frozen at the last value");
+  assert_equals(document.getElementById("values").className.baseVal, "base");
+}, "values: discrete, calcMode ignored for a string; fill=freeze keeps the last value");
+
+promise_test(async () => {
+  at(1.9); assert_equals(cls("to"), "base", "the underlying value for the first half");
+  at(2.1); assert_equals(cls("to"), "end");
+  at(4.1); assert_equals(cls("to"), "base", "removed after the active end");
+}, "discrete to-animation (SVG Animations 2 2.10)");
+
+promise_test(async () => {
+  at(0.9); assert_equals(cls("keytimes"), "x");
+  at(1.1); assert_equals(cls("keytimes"), "y");
+  at(0.5); assert_equals(cls("keytimes-values"), "p");
+  at(1.5); assert_equals(cls("keytimes-values"), "q");
+  at(5);   assert_equals(cls("keytimes-values"), "r");
+}, "keyTimes: each value from its key time");
+
+promise_test(async () => {
+  at(1);   assert_equals(cls("bad-keytimes"), "base", "keyTimes count differs from values: no effect");
+  at(1);   assert_equals(cls("by"), "base", "by-animation of a string: no effect");
+  // keyTimes are checked against the calcMode written (linear: the last
+  // must be 1), though a string animates discretely - Chrome, Firefox and
+  // Safari alike.
+  at(0.5); assert_equals(cls("linear-keytimes"), "base", "linear keyTimes not ending at 1: no effect");
+}, "errors: the animation has no effect");
+
+promise_test(async () => {
+  at(0.5); assert_equals(cls("sandwich"), "low");
+  at(2);   assert_equals(cls("sandwich"), "high", "the later begin has the higher priority");
+  at(4);   assert_equals(cls("sandwich"), "low");
+}, "the sandwich: the animation that began later wins");
+
+promise_test(async () => {
+  at(1.999); assert_equals(style("visibility", "visibility"), "visible");
+  at(2.001); assert_equals(style("visibility", "visibility"), "hidden");
+  at(5.999); assert_equals(style("visibility", "visibility"), "visible");
+  at(4.9);   assert_equals(style("linecap", "stroke-linecap"), "round");
+  at(5.1);   assert_equals(style("linecap", "stroke-linecap"), "square");
+  assert_equals(document.getElementById("linecap").style.strokeLinecap, "");
+}, "CSS keyword properties: discrete, into the override style");
+
+promise_test(async () => {
+  // SMIL 3.2.2 would have the whole animation have no effect; the browsers
+  // split three ways, and golden rule 2 takes each mechanism's majority:
+  // the legal values apply (Chrome, Safari) and the illegal value's period
+  // shows the underlying value (Safari, Firefox) - Safari's behaviour.
+  at(1); assert_equals(style("bad-value", "stroke-linecap"), "round", "a legal value applies");
+  at(3); assert_equals(style("bad-value", "stroke-linecap"), "butt", "an illegal value's period: the underlying value");
+}, "a keyword property's illegal value contributes nothing in its own period");
+
+promise_test(async () => {
+  at(1); assert_equals(style("color-discrete", "color"), "rgb(255, 0, 0)");
+  at(3); assert_equals(style("color-discrete", "color"), "rgb(0, 255, 255)");
+  at(5); assert_equals(style("color-discrete", "color"), "rgb(128, 255, 255)");
+}, "calcMode=discrete from-to of a color");
+</script>
