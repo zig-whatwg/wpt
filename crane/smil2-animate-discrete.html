@@ -46,6 +46,12 @@
   <rect id="bad-value" width="10" height="10" stroke-linecap="butt">
     <animate attributeName="stroke-linecap" values="round;nonsense" dur="4s"/>
   </rect>
+  <pattern id="enum" patternUnits="userSpaceOnUse">
+    <animate attributeName="patternUnits" values="objectBoundingBox;bogus" dur="4s"/>
+  </pattern>
+  <pattern id="enum-ok" patternUnits="userSpaceOnUse">
+    <animate attributeName="patternUnits" values="objectBoundingBox;userSpaceOnUse" dur="4s"/>
+  </pattern>
   <rect id="color-discrete" width="10" height="10" color="rgb(128, 255, 255)">
     <animate attributeName="color" from="rgb(255, 0, 0)" to="rgb(0, 255, 255)" calcMode="discrete" dur="4s"/>
   </rect>
@@ -122,6 +128,14 @@ promise_test(async () => {
   at(1); assert_equals(style("bad-value", "stroke-linecap"), "round", "a legal value applies");
   at(3); assert_equals(style("bad-value", "stroke-linecap"), "butt", "an illegal value's period: the underlying value");
 }, "a keyword property's illegal value contributes nothing in its own period");
+
+promise_test(async () => {
+  // Chrome and Firefox: an enumeration value that is no keyword gives the
+  // animation no effect (Safari applies the legal ones).
+  at(1); assert_equals(document.getElementById("enum").patternUnits.animVal, SVGUnitTypes.SVG_UNIT_TYPE_USERSPACEONUSE, "a list with no keyword: no effect");
+  at(1); assert_equals(document.getElementById("enum-ok").patternUnits.animVal, SVGUnitTypes.SVG_UNIT_TYPE_OBJECTBOUNDINGBOX);
+  at(3); assert_equals(document.getElementById("enum-ok").patternUnits.animVal, SVGUnitTypes.SVG_UNIT_TYPE_USERSPACEONUSE);
+}, "enumerations: keywords only");
 
 promise_test(async () => {
   at(1); assert_equals(style("color-discrete", "color"), "rgb(255, 0, 0)");
