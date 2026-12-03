@@ -1,0 +1,155 @@
+<!DOCTYPE html>
+<meta charset="utf-8">
+<title>A service worker's answer - its response, or a fallback to the network - sets the fetch's timing where the browsers set it</title>
+<link rel="help" href="https://w3c.github.io/ServiceWorker/#handle-fetch">
+<link rel="help" href="https://w3c.github.io/ServiceWorker/#create-fetch-event-and-dispatch">
+<link rel="help" href="https://fetch.spec.whatwg.org/#http-fetch">
+<link rel="help" href="https://w3c.github.io/navigation-timing/#dom-performancenavigationtiming-workerstart">
+<link rel="help" href="https://w3c.github.io/resource-timing/#dom-performanceresourcetiming-requeststart">
+<!--
+  Lane swtiming1 (GitHub #24), 2026-12-03. The specs set two gaps the
+  browsers fill (wpt.fyi, aligned stable runs at 8becd6459e, 2026-12-02):
+
+  1. A fallback. Create Fetch Event and Dispatch returns null when the fetch
+     event was not answered (step 21.4), Handle Fetch returns it (step 19),
+     and Fetch's HTTP fetch step 3.5 sets the final service worker start
+     time only for a response: workerStart is 0 for a request the worker
+     saw and let go. Chrome and Safari keep the worker's start time
+     (Chromium ServiceWorkerMainResourceLoader::DidDispatchFetchEvent's
+     ResponseHeadUpdateParams and ServiceWorkerSubresourceLoader's
+     RewriteResponseHead; WebKit NetworkResourceLoader keeps its
+     ServiceWorkerTimingInfo through serviceWorkerDidNotHandle), and both
+     pass service-workers/service-worker/navigation-timing.https.html's
+     "network fallback" subtest. A navigation's redirect starts the timing
+     afresh (Chromium NavigationURLLoaderImpl::FollowRedirect resets
+     head_update_params_; WebKit NetworkResourceLoader::
+     continueWillSendRequest resets the timing info), so a redirect out of
+     the scope reports no worker.
+
+  2. A service worker's response. Only HTTP-network fetch sets the final
+     network-request and network-response start times, so requestStart and
+     responseStart are 0 for it, below fetchStart. Chrome sets requestStart
+     to the fetch event's dispatch time and responseStart to the moment
+     the worker's response came (ServiceWorkerMainResourceLoader and
+     ServiceWorkerSubresourceLoader: send_start = dispatch_event_time,
+     receive_headers_start at StartResponse); Firefox's requestStart is the
+     handling of the fetch event (PerformanceTimingData::
+     RequestStartHighRes, mWorkerRequestStart) - w3c/resource-timing#119.
+
+  Each test's messages carry the entry, so a red run shows the values.
+-->
+<script src="/resources/testharness.js"></script>
+<script src="/resources/testharnessreport.js"></script>
+<script src="/service-workers/service-worker/resources/test-helpers.sub.js"></script>
+<script>
+const worker_url = 'resources/swtiming1-sw-fetch-timing-worker.js';
+const page = 'resources/swtiming1-page.html';
+const scope = page + '?swtiming1=';
+const keys = ['startTime', 'redirectStart', 'redirectEnd', 'workerStart', 'fetchStart',
+              'connectEnd', 'requestStart', 'responseStart', 'responseEnd', 'redirectCount'];
+
+function dump(entry) {
+  const values = {};
+  for (const key of keys) if (key in entry) values[key] = entry[key];
+  return JSON.stringify(values);
+}
+
+function assert_in_order(entry, names, description) {
+  for (let i = 0; i + 1 < names.length; i++) {
+    assert_less_than_equal(entry[names[i]], entry[names[i + 1]],
+        `${description}: ${names[i]} <= ${names[i + 1]} ${dump(entry)}`);
+  }
+}
+
+async function register(t, registration_scope) {
+  const registration = await service_worker_unregister_and_register(t, worker_url, registration_scope);
+  t.add_cleanup(() => registration.unregister());
+  await wait_for_state(t, registration.installing, 'activated');
+}
+
+async function frame(t, url) {
+  const f = await with_iframe(url);
+  t.add_cleanup(() => f.remove());
+  return f;
+}
+
+function navigationEntry(f) {
+  return f.contentWindow.performance.getEntriesByType('navigation')[0];
+}
+
+// `url` (relative to this file) fetched by the controlled frame `f`, and its
+// resource timing entry.
+async function resourceEntry(t, f, url) {
+  const w = f.contentWindow;
+  const absolute = new URL(url, location.href).href;
+  await (await w.fetch(absolute)).text();
+  await t.step_wait(() => w.performance.getEntriesByName(absolute).length > 0,
+                    `a resource timing entry for ${absolute}`, 3000, 10);
+  return w.performance.getEntriesByName(absolute)[0];
+}
+
+promise_test(async (t) => {
+  await register(t, scope);
+  const entry = navigationEntry(await frame(t, scope + 'fetch-delayed'));
+  assert_greater_than(entry.workerStart, 0, `workerStart ${dump(entry)}`);
+  assert_in_order(entry, ['workerStart', 'fetchStart', 'requestStart', 'responseStart', 'responseEnd'], 'order');
+  assert_equals(entry.requestStart, entry.fetchStart,
+      `requestStart is the fetch event's dispatch time, as fetchStart is ${dump(entry)}`);
+  assert_greater_than_equal(entry.responseStart - entry.requestStart, 190,
+      `responseStart is when the worker's response came, after its 200 ms wait ${dump(entry)}`);
+}, 'a navigation the worker answers: requestStart is the fetch event\'s dispatch, responseStart the response\'s arrival');
+
+promise_test(async (t) => {
+  await register(t, scope);
+  const f = await frame(t, scope + 'fallback');
+  const entry = await resourceEntry(t, f, page + '?swtiming1=generated&n=1');
+  assert_greater_than(entry.workerStart, 0, `workerStart ${dump(entry)}`);
+  // Not fetchStart: a subresource's is the fetch's post-redirect start time,
+  // taken before HTTP fetch step 3 asks the worker.
+  assert_in_order(entry, ['startTime', 'workerStart', 'requestStart', 'responseStart', 'responseEnd'], 'order');
+  assert_greater_than_equal(entry.responseStart - entry.requestStart, 190,
+      `responseStart is when the worker's response came, after its 200 ms wait ${dump(entry)}`);
+}, 'a subresource the worker answers with a constructed response: requestStart and responseStart are set');
+
+promise_test(async (t) => {
+  await register(t, scope);
+  const entry = navigationEntry(await frame(t, scope + 'fallback'));
+  assert_greater_than(entry.workerStart, 0, `the worker's start is kept through the fallback ${dump(entry)}`);
+  assert_in_order(entry, ['workerStart', 'fetchStart', 'requestStart', 'responseStart', 'responseEnd'], 'order');
+}, 'a navigation the worker falls back on: workerStart and fetchStart are the worker\'s, requestStart the network\'s');
+
+promise_test(async (t) => {
+  await register(t, scope);
+  const f = await frame(t, scope + 'fallback');
+  const entry = await resourceEntry(t, f, page + '?swtiming1=fallback&n=2');
+  assert_greater_than(entry.workerStart, 0, `the worker's start is kept through the fallback ${dump(entry)}`);
+  assert_in_order(entry, ['startTime', 'workerStart', 'requestStart', 'responseStart', 'responseEnd'], 'order');
+}, 'a subresource the worker falls back on keeps the worker\'s start');
+
+promise_test(async (t) => {
+  await register(t, scope);
+  const f = await frame(t, scope + 'fallback');
+  // The network's redirect is followed with service-workers mode "none"
+  // (HTTP fetch step 4.2): the worker is not asked again, and the timing it
+  // set stays.
+  const entry = await resourceEntry(t, f,
+      'resources/swtiming1-slow-redirect.py?delay=0&location=' + encodeURIComponent('swtiming1-page.html?n=3'));
+  assert_greater_than(entry.redirectEnd, 0, `a same-origin redirect's times are exposed ${dump(entry)}`);
+  assert_greater_than(entry.workerStart, 0, `the worker's start is kept through the network's redirect ${dump(entry)}`);
+  assert_in_order(entry, ['startTime', 'workerStart', 'requestStart', 'responseStart', 'responseEnd'], 'order');
+}, 'a subresource the worker falls back on keeps the worker\'s start through the network\'s redirect');
+
+promise_test(async (t) => {
+  await register(t, 'resources/swtiming1-slow-redirect.py');
+  // The worker lets the first hop go to the network, which redirects - a
+  // second later - out of the worker's scope.
+  const f = await frame(t,
+      'resources/swtiming1-slow-redirect.py?delay=1000&location=' + encodeURIComponent('swtiming1-page.html?final'));
+  assert_true(f.contentWindow.location.href.endsWith('swtiming1-page.html?final'), 'the navigation was redirected out of the scope');
+  const entry = navigationEntry(f);
+  assert_equals(entry.redirectCount, 1, `one same-origin redirect ${dump(entry)}`);
+  assert_greater_than_equal(entry.redirectEnd, 900, `the redirect took the server's second ${dump(entry)}`);
+  assert_equals(entry.workerStart, 0, `no worker saw the final request ${dump(entry)}`);
+  assert_greater_than_equal(entry.fetchStart, entry.redirectEnd, `fetchStart is the final request's ${dump(entry)}`);
+}, 'a navigation redirected out of the scope after the worker fell back: its timing is the final request\'s');
+</script>
