@@ -1,0 +1,250 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Crane: document.open() during a document's load event mutes the load of the parser it creates</title>
+<link rel="help" href="https://html.spec.whatwg.org/multipage/dynamic-markup-insertion.html#document-open-steps">
+<link rel="help" href="https://html.spec.whatwg.org/multipage/parsing.html#the-end">
+<link rel="help" href="https://html.spec.whatwg.org/multipage/iframe-embed-object.html#iframe-load-event-steps">
+<link rel="help" href="https://github.com/whatwg/html/issues/4292">
+<script src="/resources/testharness.js"></script>
+<script src="/resources/testharnessreport.js"></script>
+<body>
+<script>
+"use strict";
+// A document opened while its own load event is being dispatched - in its
+// window's load listeners, in its container's load listeners (the iframe's
+// load is dispatched inside the window's), in a microtask either of them
+// queues, or in its first pageshow listeners - fires no load at its window
+// and none at its container when document.close() ends the parser that
+// open() made: DOMContentLoaded and the readiness changes still come.
+// Opened in a later task, the document loads again: load at its window,
+// then at its iframe. Chrome 157/158, Firefox 161 and Safari 27.0 (lane
+// docclose1's probe, 2026-12-03); the pageshow case is Chrome's and
+// Safari's (Firefox's load event is over by its pageshow).
+
+function frameWith(t, srcdoc) {
+  const f = document.createElement("iframe");
+  t.add_cleanup(() => f.remove());
+  if (srcdoc !== undefined) f.srcdoc = srcdoc;
+  return f;
+}
+
+// document.open(), listeners for what follows, document.write(), close().
+function openWriteClose(f, seen) {
+  const d = f.contentDocument;
+  const w = f.contentWindow;
+  d.open();
+  w.addEventListener("load", () => seen.push("window load"));
+  w.addEventListener("pageshow", () => seen.push("pageshow"));
+  d.addEventListener("DOMContentLoaded", () => seen.push("DOMContentLoaded"));
+  d.addEventListener("readystatechange", () => seen.push("readystatechange " + d.readyState));
+  d.write("<p>written");
+  d.close();
+  seen.push("close returned");
+}
+
+// The document has loaded again or never will: its readiness is "complete"
+// and a task has run after that.
+async function settled(t, f) {
+  for (let i = 0; i < 100 && f.contentDocument.readyState !== "complete"; ++i) {
+    await new Promise(r => t.step_timeout(r, 10));
+  }
+  await new Promise(r => t.step_timeout(r, 0));
+  await new Promise(r => t.step_timeout(r, 0));
+}
+
+const muted = [
+  "readystatechange interactive",
+  "DOMContentLoaded",
+  "readystatechange complete",
+  "close returned",
+];
+
+function inContainerLoad(name, wrap) {
+  promise_test(async t => {
+    const f = frameWith(t, "<p>frame");
+    const seen = [];
+    let opened;
+    const done = new Promise(resolve => {
+      f.addEventListener("load", () => {
+        if (opened) { seen.push("iframe load"); return; }
+        opened = true;
+        wrap(() => { openWriteClose(f, seen); resolve(); });
+      });
+    });
+    document.body.appendChild(f);
+    await done;
+    await settled(t, f);
+    assert_array_equals(seen.filter(e => e !== "pageshow"), muted);
+    assert_equals(f.contentDocument.body.textContent, "written");
+  }, name);
+}
+
+inContainerLoad("opened in the iframe's load listener: no load at the frame's window or at the iframe", run => run());
+inContainerLoad("opened in a microtask the iframe's load listener queued: no load at the frame's window or at the iframe", run => Promise.resolve().then(run));
+
+function inFrameEvent(name, srcdocScript, expected) {
+  promise_test(async t => {
+    const seen = [];
+    let opened = false;
+    const done = new Promise(resolve => {
+      window.docclose1Open = frameElement => {
+        if (opened) return;
+        opened = true;
+        openWriteClose(frameElement, seen);
+        resolve();
+      };
+    });
+    const f = frameWith(t, "<p>frame<script>" + srcdocScript + "<\/script>");
+    f.addEventListener("load", () => { if (opened) seen.push("iframe load"); });
+    document.body.appendChild(f);
+    await done;
+    await settled(t, f);
+    assert_array_equals(seen.filter(e => e !== "pageshow"), expected);
+  }, name);
+}
+
+// The iframe's own load comes after: it is the load the frame was dispatching.
+inFrameEvent("opened in the frame window's load listener: no second load",
+  'addEventListener("load", () => parent.docclose1Open(frameElement))',
+  muted.concat(["iframe load"]));
+inFrameEvent("opened in a microtask of the frame window's load listener: no second load",
+  'addEventListener("load", () => Promise.resolve().then(() => parent.docclose1Open(frameElement)))',
+  muted.concat(["iframe load"]));
+inFrameEvent("opened in the frame window's first pageshow listener: no second load",
+  'addEventListener("pageshow", () => parent.docclose1Open(frameElement))',
+  muted);
+
+promise_test(async t => {
+  const f = frameWith(t, "<p>frame");
+  const loaded = new Promise(resolve => f.addEventListener("load", resolve, { once: true }));
+  document.body.appendChild(f);
+  await loaded;
+  await new Promise(r => t.step_timeout(r, 0));
+  const seen = [];
+  f.addEventListener("load", () => seen.push("iframe load"));
+  openWriteClose(f, seen);
+  await settled(t, f);
+  const events = seen.filter(e => e !== "close returned" && e !== "pageshow");
+  assert_array_equals(events, [
+    "readystatechange interactive",
+    "DOMContentLoaded",
+    "readystatechange complete",
+    "window load",
+    "iframe load",
+  ]);
+  assert_equals(seen.filter(e => e === "pageshow").length, 0, "no second pageshow (Firefox and Safari)");
+}, "opened in a later task: load at the frame's window, then at the iframe");
+promise_test(async t => {
+  // A frame with no src: its initial about:blank's load event fires at the
+  // iframe as it is inserted, and the document is opened inside it.
+  const f = frameWith(t);
+  const seen = [];
+  let opened = false;
+  f.addEventListener("load", () => {
+    if (opened) { seen.push("iframe load"); return; }
+    opened = true;
+    openWriteClose(f, seen);
+  });
+  document.body.appendChild(f);
+  assert_true(opened, "the initial about:blank's load event fired at insertion");
+  await settled(t, f);
+  assert_array_equals(seen.filter(e => e !== "pageshow"), muted);
+}, "opened in the load listener of an initial about:blank's iframe: no load at the frame's window or at the iframe");
+
+promise_test(async t => {
+  const f = frameWith(t, "<p>frame");
+  const seen = [];
+  let opened = false;
+  const done = new Promise(resolve => {
+    f.addEventListener("load", () => {
+      if (opened) { seen.push("iframe load"); return; }
+      opened = true;
+      openWriteClose(f, []);
+      resolve();
+    });
+  });
+  document.body.appendChild(f);
+  await done;
+  await settled(t, f);
+  // Opened again in a later task: this load is not muted - not at the window,
+  // and not at the iframe (HTML's "mute iframe load" flag would stay set; no
+  // browser keeps it).
+  openWriteClose(f, seen);
+  await settled(t, f);
+  assert_array_equals(seen.filter(e => e !== "close returned" && e !== "pageshow"), [
+    "readystatechange interactive",
+    "DOMContentLoaded",
+    "readystatechange complete",
+    "window load",
+    "iframe load",
+  ]);
+}, "opened again in a later task after an open in the iframe's load listener: load at the frame's window, then at the iframe");
+promise_test(async t => {
+  // document.open() with no close(): the parser it makes never ends, and the
+  // load already under way still fires the iframe's load and pageshow.
+  const seen = [];
+  const opened = new Promise(resolve => {
+    window.docclose1OpenOnly = frameElement => {
+      const d = frameElement.contentDocument;
+      const w = frameElement.contentWindow;
+      d.open();
+      w.addEventListener("load", () => seen.push("window load"));
+      w.addEventListener("pageshow", () => seen.push("pageshow"));
+      d.write("<p>written");
+      seen.push("opened");
+      resolve();
+    };
+  });
+  const f = frameWith(t, "<p>frame<script>addEventListener(\"load\", () => parent.docclose1OpenOnly(frameElement))<\/script>");
+  f.addEventListener("load", () => seen.push("iframe load"));
+  document.body.appendChild(f);
+  await opened;
+  await new Promise(r => t.step_timeout(r, 50));
+  assert_array_equals(seen, ["opened", "iframe load", "pageshow"]);
+  assert_equals(f.contentDocument.readyState, "loading", "the opened parser is still open");
+}, "opened without close() in the frame window's load listener: the iframe's load and pageshow of the load under way still fire");
+// Lane queuetask1's sequence (w.onload assigned after open()), with the frame
+// removed in the same task, right after close(). Its moment decides it, as
+// above: in a microtask of the iframe's load listener no browser fires load;
+// in a later task Chrome 157/158 and Safari 27.0.1 fire it INSIDE close(),
+// before the removal, and Firefox 161 fires it after close() and drops it
+// with the frame (lane docclose1's probe p166d, 2026-12-03). Crane completes
+// a load inside the task in which its parser stops (the 2026-11-12 ruling,
+// Chrome + Safari): it follows them.
+function closeLoadThenRemove(f, seen) {
+  const d = f.contentDocument;
+  const w = f.contentWindow;
+  let closed = false;
+  d.open();
+  w.onload = () => seen.push(closed ? "onload after close" : "onload inside close");
+  d.write("<p>written");
+  d.close();
+  closed = true;
+  seen.push("close returned");
+  f.remove();
+}
+
+promise_test(async t => {
+  const f = frameWith(t, "<p>frame");
+  const seen = [];
+  const done = new Promise(resolve => {
+    f.addEventListener("load", () => Promise.resolve().then(() => { closeLoadThenRemove(f, seen); resolve(); }), { once: true });
+  });
+  document.body.appendChild(f);
+  await done;
+  await new Promise(r => t.step_timeout(r, 50));
+  assert_array_equals(seen, ["close returned"]);
+}, "queuetask1's close-load sequence in a microtask of the iframe's load listener, frame removed after close(): no load");
+
+promise_test(async t => {
+  const f = frameWith(t, "<p>frame");
+  const loaded = new Promise(resolve => f.addEventListener("load", resolve, { once: true }));
+  document.body.appendChild(f);
+  await loaded;
+  await new Promise(r => t.step_timeout(r, 0));
+  const seen = [];
+  closeLoadThenRemove(f, seen);
+  await new Promise(r => t.step_timeout(r, 50));
+  assert_array_equals(seen, ["onload inside close", "close returned"]);
+}, "queuetask1's close-load sequence in a later task, frame removed after close(): the load fired inside close() (Chrome, Safari)");
+</script>
