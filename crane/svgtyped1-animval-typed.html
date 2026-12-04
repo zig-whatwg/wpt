@@ -1,0 +1,110 @@
+<!DOCTYPE html>
+<meta charset="utf-8">
+<title>Typed animVal follows a running &lt;animate&gt; or &lt;animateTransform&gt; (lane svgtyped1, batch D)</title>
+<link rel="help" href="https://w3c.github.io/svgwg/svg2-draft/types.html#TermReflect">
+<link rel="help" href="https://svgwg.org/specs/animations/#AnimateElement">
+<link rel="help" href="https://svgwg.org/specs/animations/#AnimateTransformElement">
+<script src="/resources/testharness.js"></script>
+<script src="/resources/testharnessreport.js"></script>
+<body>
+<script>
+"use strict";
+// Chrome, Firefox and Safari report the animated value in animVal for every
+// typed attribute an <animate> or <animateTransform> animates (the
+// svg/animations/svglength-*, svgnumber*, svginteger*, svgrect*,
+// svgpointlist*, svgtransform* files). Each case seeks its own timeline to
+// the middle of a 4 s linear animation, paused, and reads animVal; baseVal
+// stays the attribute's.
+
+const ns = "http://www.w3.org/2000/svg";
+
+function frame() {
+  return new Promise(resolve => requestAnimationFrame(() => resolve()));
+}
+
+async function seek(markup, seconds) {
+  const div = document.createElement("div");
+  div.innerHTML = markup;
+  document.body.appendChild(div);
+  const svg = div.querySelector("svg");
+  await frame();
+  await frame();
+  svg.pauseAnimations();
+  svg.setCurrentTime(seconds);
+  return div;
+}
+
+promise_test(async t => {
+  if (document.readyState !== "complete")
+    await new Promise(resolve => window.addEventListener("load", resolve, { once: true }));
+}, "setup: the document's load (the timelines begin)");
+
+promise_test(async t => {
+  const div = await seek(`<svg><marker markerWidth="3"><animate attributeName="markerWidth" from="0" to="10" dur="4s" fill="freeze"/></marker></svg>`, 2);
+  t.add_cleanup(() => div.remove());
+  const marker = div.querySelector("marker");
+  assert_approx_equals(marker.markerWidth.animVal.value, 5, 0.01, "animVal");
+  assert_equals(marker.markerWidth.baseVal.value, 3, "baseVal");
+}, "a length attribute (markerWidth): animVal is the interpolated length");
+
+promise_test(async t => {
+  const div = await seek(`<svg><filter><feGaussianBlur stdDeviation="1"><animate attributeName="stdDeviation" from="0" to="4 8" dur="4s"/></feGaussianBlur></filter></svg>`, 2);
+  t.add_cleanup(() => div.remove());
+  const blur = div.querySelector("feGaussianBlur");
+  assert_approx_equals(blur.stdDeviationX.animVal, 2, 0.01, "x");
+  assert_approx_equals(blur.stdDeviationY.animVal, 4, 0.01, "y");
+  assert_equals(blur.stdDeviationX.baseVal, 1, "baseVal");
+}, "a number-optional-number (stdDeviation): each half interpolated");
+
+promise_test(async t => {
+  const div = await seek(`<svg><filter><feConvolveMatrix order="3" kernelMatrix="0 0 0 0 1 0 0 0 0" targetX="0"><animate attributeName="targetX" from="0" to="2" dur="4s"/></feConvolveMatrix></filter></svg>`, 2);
+  t.add_cleanup(() => div.remove());
+  assert_equals(div.querySelector("feConvolveMatrix").targetX.animVal, 1);
+}, "an integer (targetX): interpolated and rounded");
+
+promise_test(async t => {
+  const div = await seek(`<svg><text x="10" y="20" rotate="0 10">ab<animate attributeName="rotate" from="0 10" to="10 20" dur="4s"/></text></svg>`, 2);
+  t.add_cleanup(() => div.remove());
+  const list = div.querySelector("text").rotate.animVal;
+  assert_equals(list.numberOfItems, 2, "items");
+  assert_approx_equals(list.getItem(0).value, 5, 0.01, "item 0");
+  assert_approx_equals(list.getItem(1).value, 15, 0.01, "item 1");
+}, "a number list (text rotate): item by item");
+
+promise_test(async t => {
+  const div = await seek(`<svg><polygon points="0,0 10,10"><animate attributeName="points" from="0,0 10,10" to="10,10 20,20" dur="4s"/></polygon></svg>`, 2);
+  t.add_cleanup(() => div.remove());
+  const polygon = div.querySelector("polygon");
+  assert_approx_equals(polygon.animatedPoints.getItem(1).x, 15, 0.01, "animatedPoints");
+  assert_equals(polygon.points.getItem(1).x, 10, "points");
+}, "points: animatedPoints point by point");
+
+promise_test(async t => {
+  const div = await seek(`<svg viewBox="0 0 100 100"><animate attributeName="viewBox" from="0 0 100 100" to="0 0 200 200" dur="4s"/></svg>`, 2);
+  t.add_cleanup(() => div.remove());
+  const svg = div.querySelector("svg");
+  assert_approx_equals(svg.viewBox.animVal.width, 150, 0.01, "animVal");
+  assert_equals(svg.viewBox.baseVal.width, 100, "baseVal");
+}, "a rect (viewBox): component by component");
+
+promise_test(async t => {
+  const div = await seek(`<svg><rect width="10" height="10" transform="translate(10 20)"><animateTransform attributeName="transform" type="scale" from="1" to="3" dur="4s"/></rect><rect width="10" height="10" transform="translate(10 20)"><animateTransform attributeName="transform" type="scale" from="1" to="3" dur="4s" additive="sum"/></rect></svg>`, 2);
+  t.add_cleanup(() => div.remove());
+  const [replace, sum] = div.querySelectorAll("rect");
+  assert_equals(replace.transform.animVal.numberOfItems, 1, "replace: one item");
+  assert_equals(replace.transform.animVal.getItem(0).type, SVGTransform.SVG_TRANSFORM_SCALE, "replace: a scale");
+  assert_approx_equals(replace.transform.animVal.getItem(0).matrix.a, 2, 0.01, "replace: sx");
+  assert_equals(sum.transform.animVal.numberOfItems, 2, "sum: appended");
+  assert_equals(sum.transform.animVal.getItem(0).type, SVGTransform.SVG_TRANSFORM_TRANSLATE, "sum: the base first");
+  assert_approx_equals(sum.transform.animVal.getItem(1).matrix.d, 2, 0.01, "sum: sy");
+  assert_equals(sum.transform.baseVal.numberOfItems, 1, "baseVal");
+}, "animateTransform: replacing the list, or appended to it with additive=sum");
+
+promise_test(async t => {
+  const div = await seek(`<svg><rect width="100" height="10"><animate attributeName="width" from="100" to="200" dur="4s"/></rect></svg>`, 2);
+  t.add_cleanup(() => div.remove());
+  const rect = div.querySelector("rect");
+  assert_approx_equals(rect.width.animVal.value, 150, 0.01, "animVal");
+  assert_equals(rect.width.baseVal.value, 100, "baseVal");
+}, "a presentation attribute length (rect width): animVal is the animated value");
+</script>
