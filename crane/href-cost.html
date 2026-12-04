@@ -12,6 +12,29 @@
 <script>
 // encode-href-common.js sets a.href once per subtest. subtest-cost.html stops
 // executing at exactly that operation, so this narrows it to a single set.
+// The set's cost is perf_bench's url.anchor-href-set (tests/perf/workloads/url.html;
+// lane perfmove1, GitHub #27): this page asserts behaviour only.
+const a = document.createElement("a");
+
+test(function () {
+  a.href = "https://example.com/?abc";
+  assert_equals(typeof a.href, "string");
+}, "one href set completes");
+
+test(function () {
+  assert_equals(a.search, "?abc");
+}, "search reads back");
+
+</script>
+<script src="/resources/testharnessreport.js"></script>
+</head>
+<body>
+<div id="log"></div>
+<script>
+// encode-href-common.js sets a.href once per subtest. subtest-cost.html stops
+// executing at exactly that operation, so this narrows it to a single set.
+// The set's cost is perf_bench's url.anchor-href-set (tests/perf/workloads/url.html;
+// lane perfmove1, GitHub #27): this page asserts behaviour only.
 const a = document.createElement("a");
 
 test(function () {

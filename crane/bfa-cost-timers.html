@@ -1,29 +1,22 @@
 <!doctype html>
 <meta charset="utf-8">
 <meta name="timeout" content="long">
-<title>Event loop cost: 50,000 timers at once, timers interleaved with messages, and a frame's timers</title>
+<title>Event loop: 50,000 timers at once, timers interleaved with messages, and a frame's timers all run</title>
 <link rel="help" href="https://html.spec.whatwg.org/multipage/timers-and-user-prompts.html#run-steps-after-a-timeout">
 <script src="/resources/testharness.js"></script>
 <script src="/resources/testharnessreport.js"></script>
 <body>
 <script>
 "use strict";
-// Lane bfcache-a's cost page: every timer's run asks whether its window's
-// document is fully active. Identical inputs before and after; the times are
-// in the result messages, so the journal's subtest stream keeps them.
-// Measured values go in the message, never the name (docs/lessons/testing-a-measured-number-in-a-subtest-name-makes-the-test-unverifiable.md).
-const msgs = new Map();
-add_result_callback(t => {
-  if (msgs.has(t.name)) t.message = (t.message ? t.message + '; ' : '') + msgs.get(t.name);
-});
-function timed(label, run) {
+// Lane bfcache-a's page: every timer's run asks whether its window's document
+// is fully active. The costs are perf_bench's timers.set-timeout-batch,
+// timers.timeout-and-message and timers.set-timeout-batch-frame
+// (tests/perf/workloads/timers.html, timers-windows.html; lane perfmove1,
+// GitHub #27): this page asserts that every callback runs.
+function ran(label, run) {
   promise_test(async () => {
     await run(200);
-    const start = performance.now();
-    const n = await run();
-    const elapsed = performance.now() - start;
-    msgs.set(label + ": " + n + " runs", elapsed.toFixed(3) + " ms");
-    test(() => {}, label + ": " + n + " runs");
+    await run();
   }, label + ": all ran");
 }
 
@@ -52,10 +45,10 @@ function mixed(win, count) {
   });
 }
 
-timed("setTimeout(0) burst in this window", n => burst(window, n || 50000));
-timed("Timers and messages interleaved", n => mixed(window, n || 10000));
+ran("setTimeout(0) burst in this window", n => burst(window, n || 50000));
+ran("Timers and messages interleaved", n => mixed(window, n || 10000));
 
 const frame = document.createElement("iframe");
 document.body.append(frame);
-timed("setTimeout(0) burst in a frame's window", n => burst(frame.contentWindow, n || 20000));
+ran("setTimeout(0) burst in a frame's window", n => burst(frame.contentWindow, n || 20000));
 </script>

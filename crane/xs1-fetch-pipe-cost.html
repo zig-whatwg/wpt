@@ -1,37 +1,23 @@
 <!doctype html>
 <meta charset="utf-8">
 <meta name="timeout" content="long">
-<title>Fetch body pipeThrough cost</title>
+<title>Fetch body pipeThrough delivers the whole body</title>
 <script src="/resources/testharness.js"></script>
 <script src="/resources/testharnessreport.js"></script>
 <script>
-// Measured values go in the subtest messages, never the names
-// (docs/lessons/testing-a-measured-number-in-a-subtest-name-makes-the-test-unverifiable.md).
-const msgs = new Map();
-add_result_callback(r => {
-  if (msgs.has(r.name)) r.message = (r.message ? r.message + '; ' : '') + msgs.get(r.name);
-});
-setup({explicit_done: true});
-(async () => {
+// The cost is perf_bench's streams.body-pipe-to (tests/perf/workloads/streams-pipe.html;
+// lane perfmove1, GitHub #27): this page asserts behaviour only.
+promise_test(async t => {
   const size = 2 * 1024 * 1024;
   const url = URL.createObjectURL(new Blob(['x'.repeat(size)]));
-  try {
-    async function consume() {
-      const response = await fetch(url);
-      let bytes = 0;
-      await response.body.pipeThrough(new TransformStream()).pipeTo(
-        new WritableStream({write(chunk) { bytes += chunk.byteLength; }})
-      );
-      assert_equals(bytes, size);
-    }
-    await consume();
-    const start = performance.now();
-    for (let i = 0; i < 8; ++i) await consume();
-    const elapsed = performance.now() - start;
-    msgs.set('xs1 fetch pipe cost', elapsed.toFixed(3) + ' ms');
-    test(() => assert_greater_than(elapsed, 0), 'xs1 fetch pipe cost');
-  } finally {
-    URL.revokeObjectURL(url);
+  t.add_cleanup(() => URL.revokeObjectURL(url));
+  for (let i = 0; i < 9; ++i) {
+    const response = await fetch(url);
+    let bytes = 0;
+    await response.body.pipeThrough(new TransformStream()).pipeTo(
+      new WritableStream({write(chunk) { bytes += chunk.byteLength; }})
+    );
+    assert_equals(bytes, size, 'bytes piped on fetch ' + i);
   }
-})().catch(error => test(() => { throw error; }, 'fetch pipe cost completes')).finally(done);
+}, 'a 2 MiB blob: URL body piped through a TransformStream into a WritableStream arrives whole, 9 times');
 </script>

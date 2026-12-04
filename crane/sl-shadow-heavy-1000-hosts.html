@@ -1,20 +1,18 @@
 <!doctype html>
 <meta charset="utf-8">
-<title>Slot assignment over 1,000 shadow hosts: timing page</title>
+<title>Slot assignment over 1,000 shadow hosts</title>
 <script src="/resources/testharness.js"></script>
 <script src="/resources/testharnessreport.js"></script>
 <body>
 <div id="root"></div>
 <script>
-// Identical inputs before and after, and the timed work is DOM mutation only,
-// so a runner without slot assignment runs the same page. The measurements
-// are the timing subtest's message, never its name: a subtest's name is the
-// same in every run, which wpt_runner --verify holds a file to (lane flk2;
-// rc5-collection-timing.html's pattern, lane bugs1). Each round builds 1,000
-// hosts with a named and a default slot from a template, fills them, moves a
-// child between slots by renaming it, removes and re-inserts a slot, and
-// removes the hosts. Each sample runs in a task of its own, so its
-// slotchange events are delivered before the next one starts.
+// Each round builds 1,000 hosts with a named and a default slot from a
+// template, fills them, moves a child between slots by renaming it, removes
+// and re-inserts a slot, and removes the hosts; each round runs in a task of
+// its own, so its slotchange events are delivered before the next one starts.
+// The rounds' cost is perf_bench's dom.slot-assignment
+// (tests/perf/workloads/slots.html; lane perfmove1, GitHub #27): this page
+// asserts behaviour only.
 const template = document.createElement('template');
 template.innerHTML = '<header><slot name="title"></slot></header><main><slot></slot></main><footer>f</footer>';
 const root = document.getElementById('root');
@@ -46,21 +44,10 @@ function mutate(hosts) {
   for (const host of hosts) host.remove();
 }
 promise_test(async () => {
-  const samples = [];
   for (let sample = 0; sample < 6; sample++) {
     await new Promise(resolve => setTimeout(resolve, 0));
-    const start = performance.now();
     mutate(build());
-    if (sample > 0) samples.push(Math.round(performance.now() - start));
   }
-  // The measurements, as the message of a subtest of their own that passes
-  // wherever the page runs.
-  const timing = 'Shadow-heavy DOM mutation, 1000 hosts/sample';
-  const times = 'ms: ' + samples.join(',');
-  add_result_callback(t => {
-    if (t.name === timing) t.message = (t.message ? t.message + '; ' : '') + times;
-  });
-  test(() => {}, timing);
   const hosts = build();
   let assigned = 0;
   for (const host of hosts) {

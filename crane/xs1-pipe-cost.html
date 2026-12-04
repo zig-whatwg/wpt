@@ -1,35 +1,26 @@
 <!doctype html>
 <meta charset="utf-8">
 <meta name="timeout" content="long">
-<title>ReadableStream pipeTo cost for 10000 chunks</title>
+<title>ReadableStream pipeTo delivers 10000 pulled chunks</title>
 <script src="/resources/testharness.js"></script>
 <script src="/resources/testharnessreport.js"></script>
 <script>
-// Measured values go in the subtest messages, never the names
-// (docs/lessons/testing-a-measured-number-in-a-subtest-name-makes-the-test-unverifiable.md).
-const msgs = new Map();
-add_result_callback(r => {
-  if (msgs.has(r.name)) r.message = (r.message ? r.message + '; ' : '') + msgs.get(r.name);
-});
-setup({explicit_done: true});
-(async () => {
-  async function pipe(count) {
-    let next = 0;
-    let total = 0;
-    const source = new ReadableStream({
-      pull(controller) {
-        controller.enqueue(next++);
-        if (next === count) controller.close();
-      }
-    });
-    await source.pipeTo(new WritableStream({write(value) { total += value; }}));
-    assert_equals(total, count * (count - 1) / 2);
-  }
-  await pipe(1000);
-  const start = performance.now();
-  await pipe(10000);
-  const elapsed = performance.now() - start;
-  msgs.set('xs1 pipe cost', elapsed.toFixed(3) + ' ms');
-  test(() => assert_greater_than(elapsed, 0), 'xs1 pipe cost');
-})().catch(error => test(() => { throw error; }, 'pipe cost completes')).finally(done);
+// The cost is perf_bench's streams.pipe-to (tests/perf/workloads/streams-pipe.html;
+// lane perfmove1, GitHub #27): this page asserts behaviour only.
+async function pipe(count) {
+  let next = 0;
+  let total = 0;
+  const source = new ReadableStream({
+    pull(controller) {
+      controller.enqueue(next++);
+      if (next === count) controller.close();
+    }
+  });
+  await source.pipeTo(new WritableStream({write(value) { total += value; }}));
+  return total;
+}
+promise_test(async () => {
+  assert_equals(await pipe(1000), 1000 * 999 / 2, '1000 chunks');
+  assert_equals(await pipe(10000), 10000 * 9999 / 2, '10000 chunks');
+}, 'pipeTo writes every pulled chunk to the sink: 1000, then 10000');
 </script>

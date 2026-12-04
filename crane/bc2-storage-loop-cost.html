@@ -6,11 +6,8 @@
 <script src="/resources/testharnessreport.js"></script>
 <body>
 <script>
-// Measured values go in the message, never the name (docs/lessons/testing-a-measured-number-in-a-subtest-name-makes-the-test-unverifiable.md).
-const msgs = new Map();
-add_result_callback(t => {
-  if (msgs.has(t.name)) t.message = (t.message ? t.message + '; ' : '') + msgs.get(t.name);
-});
+// The loop's cost is perf_bench's storage.local-set-listened (tests/perf/workloads/storage.html;
+// lane perfmove1, GitHub #27): this page asserts behaviour only.
 promise_test(async t => {
   const frame = document.createElement('iframe');
   const loaded = new Promise(resolve => frame.onload = resolve);
@@ -26,16 +23,11 @@ promise_test(async t => {
     ++received;
     if (e.newValue === '99999') finished();
   }));
-  const start = performance.now();
   for (let i = 0; i < 100000; ++i) {
     const value = String(i);
     localStorage.setItem('bc2-cost', value);
     if (localStorage.getItem('bc2-cost') !== value) assert_unreached('stored value differs');
   }
-  const elapsed = performance.now() - start;
-  msgs.set('Storage loop for 100000 set/get pairs', elapsed.toFixed(3) + ' ms');
-  test(() => assert_greater_than(elapsed, 0),
-       'Storage loop for 100000 set/get pairs');
   await delivered;
   assert_equals(received, 100000);
 }, '100000 set/get pairs deliver one event per change to the listening frame');

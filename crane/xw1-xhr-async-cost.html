@@ -3,12 +3,8 @@
 <title>1000 asynchronous XMLHttpRequests</title>
 <script src="/resources/testharness.js"></script><script src="/resources/testharnessreport.js"></script>
 <script>
-// Measured values go in the subtest messages, never the names
-// (docs/lessons/testing-a-measured-number-in-a-subtest-name-makes-the-test-unverifiable.md).
-const msgs = new Map();
-add_result_callback(r => {
-  if (msgs.has(r.name)) r.message = (r.message ? r.message + '; ' : '') + msgs.get(r.name);
-});
+// The cost is perf_bench's xhr.loopback-small (tests/perf/workloads/xhr.html;
+// lane perfmove1, GitHub #27): this page asserts behaviour only.
 const t=async_test('1000 asynchronous XMLHttpRequests');
-(async()=>{const start=performance.now();for(let i=0;i<1000;++i)await new Promise((resolve,reject)=>{const x=new XMLHttpRequest();x.open('GET','/xhr/resources/folder.txt');x.onload=()=>x.status===200?resolve():reject(new Error('status '+x.status));x.onerror=reject;x.send();});const elapsed=performance.now()-start;msgs.set('XW1 async XHR for 1000 requests',elapsed.toFixed(3)+' ms');test(()=>assert_true(elapsed>=0),'XW1 async XHR for 1000 requests');t.done();})().catch(t.step_func(e=>{throw e}));
+(async()=>{for(let i=0;i<1000;++i)await new Promise((resolve,reject)=>{const x=new XMLHttpRequest();x.open('GET','/xhr/resources/folder.txt');x.onload=()=>x.status===200?resolve():reject(new Error('status '+x.status));x.onerror=reject;x.send();});t.done();})().catch(t.step_func(e=>{throw e}));
 </script>

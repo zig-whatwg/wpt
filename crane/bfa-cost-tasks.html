@@ -1,35 +1,25 @@
 <!doctype html>
 <meta charset="utf-8">
 <meta name="timeout" content="long">
-<title>Event loop cost: 10,000 window tasks (postMessage) to this window and to a frame</title>
+<title>Event loop: 10,000 window tasks (postMessage) to this window and to a frame are all delivered</title>
 <link rel="help" href="https://html.spec.whatwg.org/multipage/webappapis.html#concept-task-runnable">
 <script src="/resources/testharness.js"></script>
 <script src="/resources/testharnessreport.js"></script>
 <body>
 <script>
 "use strict";
-// Lane bfcache-a's cost page: every message is a task on the window event
-// loop's queue, whose document (the target Window) the loop classifies
-// before it runs it. Identical inputs before and after; the times are in the
-// result messages, so the journal's subtest stream keeps them.
-// Measured values go in the message, never the name (docs/lessons/testing-a-measured-number-in-a-subtest-name-makes-the-test-unverifiable.md).
-const msgs = new Map();
-add_result_callback(t => {
-  if (msgs.has(t.name)) t.message = (t.message ? t.message + '; ' : '') + msgs.get(t.name);
-});
+// Lane bfcache-a's page: every message is a task on the window event loop's
+// queue, whose document (the target Window) the loop classifies before it
+// runs it. The costs are perf_bench's timers.post-message-self and
+// timers.post-message-frame (tests/perf/workloads/timers-windows.html; lane
+// perfmove1, GitHub #27): this page asserts that every message arrives.
 const COUNT = 10000;
 
 function flood(label, target, listenerWindow) {
   promise_test(async () => {
-    // Warm: one round of 1,000.
     await send(target, listenerWindow, 1000);
-    const start = performance.now();
     const received = await send(target, listenerWindow, COUNT);
-    const elapsed = performance.now() - start;
     assert_equals(received, COUNT);
-    // The time is reported through the message of a test that runs after.
-    msgs.set(label + ": " + COUNT + " tasks", elapsed.toFixed(3) + " ms");
-    test(() => {}, label + ": " + COUNT + " tasks");
   }, label + ": all delivered");
 }
 
