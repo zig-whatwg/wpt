@@ -1,0 +1,152 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Crane: an iframe's initial about:blank fires pageshow after the iframe's load event, as it is inserted</title>
+<link rel="help" href="https://html.spec.whatwg.org/multipage/iframe-embed-object.html#process-the-iframe-attributes">
+<link rel="help" href="https://html.spec.whatwg.org/multipage/browsing-the-web.html#completely-finish-loading">
+<link rel="help" href="https://html.spec.whatwg.org/multipage/browsing-the-web.html#event-pageshow">
+<script src="/resources/testharness.js"></script>
+<script src="/resources/testharnessreport.js"></script>
+<script>
+"use strict";
+// An iframe inserted with no src, or with a src that matches about:blank,
+// keeps its initial about:blank document: HTML runs only the iframe load
+// event steps, synchronously ("process the iframe attributes" step 2.3),
+// and its window hears neither load nor pageshow. Chrome, Firefox and
+// Safari complete that document's load the way they complete any other:
+// the frame window's load (performance.timing.loadEventStart is set by the
+// time the iframe's load listeners run), the iframe's load event, then
+// pageshow at the frame's window with persisted false - all before the
+// insertion returns, so a listener added after it hears nothing
+// (initial-empty-document/load-pageshow-events-iframe-contentWindow.html).
+// A frame the iframe's load listeners remove gets no pageshow, and a frame
+// element's initial about:blank does as an iframe's. Lane small8's probe
+// p182 (2026-12-04): Chrome 157 and Firefox 161 headless, Safari 27.0.1 -
+// every case below alike in the three, except that Chrome fires no load at
+// an iframe inserted with src='about:blank#foo' (it fails that case of
+// initial-empty-document/load-event-iframe-element.html too).
+window.parsedLog = [];
+function parsedFrameLoaded(f) {
+  parsedLog.push("iframe load");
+  f.contentWindow.addEventListener("pageshow", e => parsedLog.push("pageshow persisted=" + e.persisted));
+}
+</script>
+<iframe onload="parsedFrameLoaded(this)"></iframe>
+<script>parsedLog.push("next script");</script>
+<body>
+<script>
+"use strict";
+
+// The frame window's events, as the iframe's first load listener sees them.
+function watch(w, log) {
+  w.addEventListener("load", () => log.push("window load"));
+  w.addEventListener("pageshow", e => log.push("pageshow persisted=" + e.persisted));
+  w.addEventListener("pagehide", e => log.push("pagehide persisted=" + e.persisted));
+}
+
+function insertWatched(t, src) {
+  const f = document.createElement("iframe");
+  t.add_cleanup(() => f.remove());
+  if (src !== undefined) f.src = src;
+  const log = [];
+  let first = true;
+  f.addEventListener("load", () => {
+    log.push("iframe load");
+    if (!first) return;
+    first = false;
+    watch(f.contentWindow, log);
+  });
+  document.body.append(f);
+  log.push("append returned");
+  return { f, log };
+}
+
+test(() => {
+  assert_array_equals(parsedLog, ["iframe load", "pageshow persisted=false", "next script"]);
+}, "a parser-inserted iframe: pageshow after its load event, before the next script runs");
+
+for (const [name, src] of [
+  ["no src", undefined],
+  ["src=''", ""],
+  ["src='about:blank'", "about:blank"],
+  ["src='about:blank?foo'", "about:blank?foo"],
+  ["src='about:blank#foo'", "about:blank#foo"],
+]) {
+  promise_test(async t => {
+    const { f, log } = insertWatched(t, src);
+    assert_array_equals(log, ["iframe load", "pageshow persisted=false", "append returned"],
+      "the iframe's load event, then pageshow at its window, before the insertion returns");
+    await new Promise(r => t.step_timeout(r, 50));
+    assert_array_equals(log, ["iframe load", "pageshow persisted=false", "append returned"],
+      "no load or pageshow later");
+    f.remove();
+    assert_array_equals(log, ["iframe load", "pageshow persisted=false", "append returned", "pagehide persisted=false"],
+      "removing the frame hides its page");
+  }, "an iframe inserted with " + name + ": the iframe's load, then pageshow at the frame's window");
+}
+
+test(t => {
+  const f = document.createElement("iframe");
+  t.add_cleanup(() => f.remove());
+  const log = [];
+  f.addEventListener("load", () => {
+    log.push("iframe load 1");
+    watch(f.contentWindow, log);
+  }, { once: true });
+  f.addEventListener("load", () => log.push("iframe load 2"), { once: true });
+  document.body.append(f);
+  assert_array_equals(log, ["iframe load 1", "iframe load 2", "pageshow persisted=false"]);
+}, "pageshow comes after every load listener of the iframe");
+
+test(t => {
+  const f = document.createElement("iframe");
+  t.add_cleanup(() => f.remove());
+  const log = [];
+  window.small8Log = log;
+  t.add_cleanup(() => { delete window.small8Log; });
+  f.addEventListener("load", () => {
+    log.push("iframe load");
+    watch(f.contentWindow, log);
+  }, { once: true });
+  const s = document.createElement("script");
+  s.textContent = "small8Log.push('script ran')";
+  const fragment = document.createDocumentFragment();
+  fragment.append(f, s);
+  document.body.append(fragment);
+  assert_array_equals(log, ["iframe load", "pageshow persisted=false", "script ran"]);
+}, "an iframe and a script inserted together: pageshow before the script runs");
+
+promise_test(async t => {
+  const host = document.createElement("iframe");
+  t.add_cleanup(() => host.remove());
+  host.srcdoc = "<frameset cols='*'></frameset>";
+  await new Promise(r => { host.onload = r; document.body.append(host); });
+  const doc = host.contentDocument;
+  const frame = doc.createElement("frame");
+  const log = [];
+  frame.addEventListener("load", () => {
+    log.push("frame load");
+    watch(frame.contentWindow, log);
+  }, { once: true });
+  doc.querySelector("frameset").append(frame);
+  log.push("append returned");
+  assert_array_equals(log, ["frame load", "pageshow persisted=false", "append returned"]);
+  await new Promise(r => t.step_timeout(r, 50));
+  frame.remove();
+  assert_array_equals(log, ["frame load", "pageshow persisted=false", "append returned", "pagehide persisted=false"]);
+}, "a frame inserted with no src: the frame's load, then pageshow at its window");
+
+promise_test(async t => {
+  const f = document.createElement("iframe");
+  t.add_cleanup(() => f.remove());
+  const log = [];
+  f.addEventListener("load", () => {
+    log.push("iframe load");
+    watch(f.contentWindow, log);
+    f.remove();
+    log.push("removed");
+  }, { once: true });
+  document.body.append(f);
+  await new Promise(r => t.step_timeout(r, 50));
+  assert_array_equals(log, ["iframe load", "pagehide persisted=false", "removed"]);
+}, "an iframe its load listener removes: pagehide, and no pageshow");
+</script>
