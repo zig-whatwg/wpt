@@ -24,41 +24,6 @@ test(function () {
 test(function () {
   assert_equals(a.search, "?abc");
 }, "search reads back");
-
-</script>
-<script src="/resources/testharnessreport.js"></script>
-</head>
-<body>
-<div id="log"></div>
-<script>
-// encode-href-common.js sets a.href once per subtest. subtest-cost.html stops
-// executing at exactly that operation, so this narrows it to a single set.
-// The set's cost is perf_bench's url.anchor-href-set (tests/perf/workloads/url.html;
-// lane perfmove1, GitHub #27): this page asserts behaviour only.
-const a = document.createElement("a");
-
-test(function () {
-  a.href = "https://example.com/?abc";
-  assert_equals(typeof a.href, "string");
-}, "one href set completes");
-
-test(function () {
-  assert_equals(a.search, "?abc");
-}, "search reads back");
-
-const N = 100;
-const t0 = Date.now();
-for (let i = 0; i < N; i++) {
-  a.href = "https://example.com/?x" + i;
-}
-const us = ((Date.now() - t0) * 1000) / N;
-// A measured number goes in the subtest's message, never its name: docs/lessons/testing-a-measured-number-in-a-subtest-name-makes-the-test-unverifiable.md
-add_result_callback(t => {
-  if (t.name === N + " href sets") t.message = (t.message ? t.message + "; " : "") + us.toFixed(2) + " us/op";
-});
-test(function () {
-  assert_true(us >= 0);
-}, N + " href sets");
 </script>
 </body>
 </html>
