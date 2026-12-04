@@ -1,0 +1,117 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>SMIL: a discrete from-to or to-animation at its switch point</title>
+<!--
+  A from-to or to-animation of a type with no addition (a boolean, an
+  enumeration, a CSS keyword) is sampled discretely: Chrome and Safari keep
+  "from" (or the underlying value) up to and including the half of the simple
+  duration and switch after it, and ignore calcMode linear's keyTimes "0;1";
+  with calcMode="discrete" and keyTimes "0;k" they switch after k; with
+  calcMode="discrete" and no keyTimes they switch AT the half (Blink
+  SVGAnimateElement::CalculateAnimationValue and DiscreteSelectValue,
+  SVGAnimationElement::CalculatePercentForFromTo; WebKit
+  SVGAnimationDiscreteFunction::animate, SVGAnimateElementBase::
+  calculateAnimatedValue, SVGAnimationElement::calculatePercentForFromTo).
+  Firefox switches at the half and at k (SMIL 3.0's floor(t*n/d)). Golden
+  rule 2: the majority. svg/animations/svgboolean-animation-1.html samples
+  a boolean from-to at exactly 2.0 s of 4 s. Expected values: Chrome 157.
+-->
+<script src="/resources/testharness.js"></script>
+<script src="/resources/testharnessreport.js"></script>
+<svg id="svg" width="100" height="100">
+  <filter id="f">
+    <feConvolveMatrix id="conv" kernelMatrix="0 0 0 0 1 0 0 0 0" preserveAlpha="false">
+      <animate attributeName="preserveAlpha" begin="0s" dur="4s" from="false" to="true"/>
+    </feConvolveMatrix>
+    <feMorphology id="morph" operator="dilate">
+      <animate attributeName="operator" begin="0s" dur="4s" from="dilate" to="erode"/>
+    </feMorphology>
+    <feConvolveMatrix id="convTo" kernelMatrix="0 0 0 0 1 0 0 0 0" preserveAlpha="false">
+      <animate attributeName="preserveAlpha" begin="0s" dur="4s" to="true"/>
+    </feConvolveMatrix>
+    <feConvolveMatrix id="convLinearKeyTimes" kernelMatrix="0 0 0 0 1 0 0 0 0" preserveAlpha="false">
+      <animate attributeName="preserveAlpha" begin="0s" dur="4s" from="false" to="true" keyTimes="0;1"/>
+    </feConvolveMatrix>
+    <feConvolveMatrix id="convDiscreteKeyTimes" kernelMatrix="0 0 0 0 1 0 0 0 0" preserveAlpha="false">
+      <animate attributeName="preserveAlpha" begin="0s" dur="4s" from="false" to="true" calcMode="discrete" keyTimes="0;0.25"/>
+    </feConvolveMatrix>
+    <feConvolveMatrix id="convDiscrete" kernelMatrix="0 0 0 0 1 0 0 0 0" preserveAlpha="false">
+      <animate attributeName="preserveAlpha" begin="0s" dur="4s" from="false" to="true" calcMode="discrete"/>
+    </feConvolveMatrix>
+  </filter>
+  <rect id="numberDiscrete" width="10" height="10" x="0">
+    <animate attributeName="x" begin="0s" dur="4s" from="10" to="20" calcMode="discrete"/>
+  </rect>
+  <rect id="numberDiscreteKeyTimes" width="10" height="10" x="0">
+    <animate attributeName="x" begin="0s" dur="4s" from="10" to="20" calcMode="discrete" keyTimes="0;0.25"/>
+  </rect>
+  <rect id="cap" width="10" height="10" stroke="black" stroke-linecap="square">
+    <animate attributeName="stroke-linecap" begin="0s" dur="4s" from="butt" to="round"/>
+  </rect>
+</svg>
+<script>
+"use strict";
+const svg = document.getElementById("svg");
+const byId = id => document.getElementById(id);
+
+function at(time, read) {
+  svg.setCurrentTime(time);
+  return read();
+}
+
+function check(read, expected) {
+  for (const [time, value] of expected) {
+    assert_equals(at(time, read), value, "at " + time + " s");
+  }
+}
+
+setup({ explicit_done: true });
+// As the svg/animations helper does: pause, then sample once the document
+// timeline has started (SVGAnimationTestCase-testharness.js runAnimationTest).
+window.onload = () => step_timeout(() => {
+  svg.pauseAnimations();
+
+  test(() => {
+    check(() => byId("conv").preserveAlpha.animVal,
+          [[1.999, false], [2.0, false], [2.001, true], [3.0, true]]);
+  }, "boolean from-to: 'from' at exactly the half, 'to' after it");
+
+  test(() => {
+    const dilate = SVGFEMorphologyElement.SVG_MORPHOLOGY_OPERATOR_DILATE;
+    const erode = SVGFEMorphologyElement.SVG_MORPHOLOGY_OPERATOR_ERODE;
+    check(() => byId("morph").operator.animVal,
+          [[1.999, dilate], [2.0, dilate], [2.001, erode], [3.0, erode]]);
+  }, "enumeration from-to: 'from' at exactly the half, 'to' after it");
+
+  test(() => {
+    check(() => byId("convTo").preserveAlpha.animVal,
+          [[1.999, false], [2.0, false], [2.001, true], [3.0, true]]);
+  }, "boolean to-animation: the underlying value at exactly the half");
+
+  test(() => {
+    check(() => getComputedStyle(byId("cap")).strokeLinecap,
+          [[1.999, "butt"], [2.0, "butt"], [2.001, "round"], [3.0, "round"]]);
+  }, "CSS keyword from-to: 'from' at exactly the half");
+
+  test(() => {
+    check(() => byId("convLinearKeyTimes").preserveAlpha.animVal,
+          [[1.0, false], [2.0, false], [2.001, true], [3.0, true]]);
+  }, "boolean from-to with calcMode linear's keyTimes 0;1: switches after the half");
+
+  test(() => {
+    check(() => byId("convDiscreteKeyTimes").preserveAlpha.animVal,
+          [[0.999, false], [1.0, false], [1.001, true], [2.0, true]]);
+    check(() => byId("numberDiscreteKeyTimes").x.animVal.value,
+          [[0.999, 10], [1.0, 10], [1.001, 20], [2.0, 20]]);
+  }, "calcMode discrete with keyTimes 0;0.25: switches after the second key time");
+
+  test(() => {
+    check(() => byId("convDiscrete").preserveAlpha.animVal,
+          [[1.999, false], [2.0, true], [3.0, true]]);
+    check(() => byId("numberDiscrete").x.animVal.value,
+          [[1.999, 10], [2.0, 20], [3.0, 20]]);
+  }, "calcMode discrete without keyTimes: switches at exactly the half");
+
+  done();
+}, 50);
+</script>
