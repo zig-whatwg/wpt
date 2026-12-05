@@ -1,0 +1,50 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>The Async Clipboard API needs the user's activation and never consumes it</title>
+<link rel="help" href="https://w3c.github.io/clipboard-apis/#clipboard-permission">
+<body>Body needed for test_driver.click()</body>
+<script src="/resources/testharness.js"></script>
+<script src="/resources/testharnessreport.js"></script>
+<script src="/resources/testdriver.js"></script>
+<script src="/resources/testdriver-vendor.js"></script>
+<script>
+'use strict';
+// Lane clip1 (GitHub #125), [ruling clip1-1] (golden rule 2 per mechanism):
+// read, readText, write and writeText need transient activation and do not
+// consume it - Firefox (dom/events/Clipboard.cpp ReadHelper, Write; and
+// nsContentUtils::IsCutCopyAllowed) and Safari
+// (Modules/async-clipboard/Clipboard.cpp readText, writeText,
+// shouldProceedWithClipboardWrite); readText of a clipboard with no text
+// resolves "" in all three. The checks are this page's alone, so the file
+// clears the clipboard's text first and reads only what it wrote.
+
+async function activate() {
+  const clicked = new Promise(resolve => document.body.addEventListener('click', resolve, {once: true}));
+  await test_driver.click(document.body);
+  await clicked;
+}
+
+promise_test(async t => {
+  assert_false(navigator.userActivation.isActive, 'no activation yet');
+  await promise_rejects_dom(t, 'NotAllowedError', navigator.clipboard.writeText('x'));
+  await promise_rejects_dom(t, 'NotAllowedError', navigator.clipboard.readText());
+  await promise_rejects_dom(t, 'NotAllowedError', navigator.clipboard.write([]));
+  await promise_rejects_dom(t, 'NotAllowedError', navigator.clipboard.read());
+}, 'Without transient activation every method rejects NotAllowedError');
+
+promise_test(async () => {
+  await activate();
+  assert_true(navigator.userActivation.isActive, 'activated');
+  await navigator.clipboard.write([]);
+  await navigator.clipboard.writeText('written');
+  assert_true(navigator.userActivation.isActive, 'a write does not consume it');
+  assert_equals(await navigator.clipboard.readText(), 'written');
+  assert_true(navigator.userActivation.isActive, 'a read does not consume it');
+}, 'With transient activation writeText then readText round-trips, consuming nothing');
+
+promise_test(async () => {
+  await activate();
+  await navigator.clipboard.write([new ClipboardItem({'text/html': '<b>no text</b>'})]);
+  assert_equals(await navigator.clipboard.readText(), '');
+}, 'readText of a clipboard holding no text/plain resolves the empty string');
+</script>

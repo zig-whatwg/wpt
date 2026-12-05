@@ -1,0 +1,18 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>An insecure context has no navigator.clipboard, Clipboard or ClipboardItem</title>
+<link rel="help" href="https://w3c.github.io/clipboard-apis/#navigator-interface">
+<script src="/resources/testharness.js"></script>
+<script src="/resources/testharnessreport.js"></script>
+<script>
+'use strict';
+// Lane clip1 (GitHub #125): navigator.clipboard, Clipboard and ClipboardItem
+// are [SecureContext] (Clipboard API 7.1-7.3), in Chrome, Firefox and Safari
+// alike. This page is served over http on a host that is not loopback.
+test(() => {
+  assert_false(isSecureContext, 'the page is not a secure context');
+  assert_false('clipboard' in navigator, 'navigator.clipboard');
+  assert_equals(typeof Clipboard, 'undefined', 'Clipboard');
+  assert_equals(typeof ClipboardItem, 'undefined', 'ClipboardItem');
+}, 'An insecure context exposes no Async Clipboard API');
+</script>
