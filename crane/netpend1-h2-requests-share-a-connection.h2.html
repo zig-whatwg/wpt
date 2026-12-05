@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<meta charset="utf-8">
+<title>Many requests to an HTTP/2 host at once share its connections instead of each opening one</title>
+<link rel="help" href="https://fetch.spec.whatwg.org/#concept-connection-obtain">
+<!--
+  Over HTTP/2 a browser sends a host's requests as streams of one
+  connection. Requests beyond what a connection takes at once (the server's
+  SETTINGS_MAX_CONCURRENT_STREAMS; this server's is 100) wait for a stream
+  of it, and a request to a host the browser knows speaks HTTP/2 waits for
+  the connection being made rather than making its own. Chromium queues
+  them in the session (net/spdy/spdy_session.cc, pending_create_stream_queues_,
+  ProcessPendingStreamRequests) and lets one job connect to a server it
+  believes supports HTTP/2 (net/http/http_stream_factory_job.cc,
+  ShouldThrottleConnectForSpdy; SpdySessionPool::RequestSession).
+
+  Crane opened a connection of its own for each request added while the
+  host's connection was full or another one was still being made: 102 TLS
+  connections for 300 images from one host, 163 when some answers were slow
+  (GitHub #119, lane netpend1).
+
+  This page comes over HTTP/2, so its host is known to speak it. Its 150
+  requests are all in flight at once (each answer waits a second): at most
+  two of them may have made a connection - the page's own connection takes
+  100, and one more connection takes the rest. A request that made a
+  connection has connectEnd after connectStart; one sent on an existing
+  connection has them equal (Resource Timing; Fetch's "clamp and coarsen
+  connection timing info" for a reused connection).
+-->
+<script src="/resources/testharness.js"></script>
+<script src="/resources/testharnessreport.js"></script>
+<body>
+<script>
+const count = 150;
+
+promise_test(async () => {
+  performance.setResourceTimingBufferSize(count + 50);
+  const label = `netpend1-${Math.random()}`;
+  const urls = Array.from({ length: count }, (_, i) => `/common/slow.py?delay=1000&${label}=${i}`);
+  await Promise.all(urls.map(url => fetch(url, { cache: "no-store" }).then(response => response.arrayBuffer())));
+  const entries = performance.getEntriesByType("resource").filter(entry => entry.name.includes(label));
+  assert_equals(entries.length, count, "a Resource Timing entry for every request");
+  const connected = entries.filter(entry => entry.connectEnd > entry.connectStart).length;
+  assert_less_than_equal(connected, 2, "requests that made a connection of their own");
+}, "150 requests at once to an HTTP/2 host make at most two connections");
+</script>
+</body>

@@ -1,0 +1,61 @@
+<!DOCTYPE html>
+<meta charset="utf-8">
+<title>Requests to an HTTP/2 host that have not been answered leave room for the host's other requests</title>
+<link rel="help" href="https://fetch.spec.whatwg.org/#concept-connection-obtain">
+<!--
+  A browser opens at most six HTTP/1.1 connections to a host, but over
+  HTTP/2 every request to the host shares one connection: once a connection's
+  TLS handshake chooses h2 (ALPN), the requests waiting for that host go to
+  it as streams, before any response has come back. Chromium builds the
+  session from the socket as the handshake ends
+  (net/http/http_stream_factory_job.cc, CreateAvailableSessionFromSocketHandle)
+  and SpdySessionPool::InsertSession posts UpdatePendingRequests, which hands
+  the session to every request waiting for that host
+  (net/spdy/spdy_session_pool.cc).
+
+  Crane learned that a host speaks HTTP/2 only from a response's head. Six
+  requests to the host that had not been answered yet - a long poll, a slow
+  server - held its six connection slots, and every other request to it
+  waited for one of them to end: here the image waited for as long as the
+  server held the six (GitHub #119, lane netpend1).
+
+  The page is HTTP/1.1 (8443); the six held requests and the image go to the
+  HTTP/2 listener, another destination. The image starts only once all six
+  held requests have reached the server (counted from this page's own
+  origin), so it is the seventh request to the host in any engine.
+-->
+<script src="/resources/testharness.js"></script>
+<script src="/resources/testharnessreport.js"></script>
+<script src="/common/utils.js"></script>
+<body>
+<script>
+const h2 = "https://{{host}}:{{ports[h2][0]}}";
+const hold = (id, i) => `${h2}/crane/netpend1-hold.py?token=${id}&hold=15&i=${i}`;
+const arrived = (id) => `/crane/netpend1-hold.py?token=${id}&count=1`;
+
+promise_test(async t => {
+  const id = token();
+  const controller = new AbortController();
+  t.add_cleanup(() => controller.abort());
+  for (let i = 0; i < 6; i++) {
+    fetch(hold(id, i), { mode: "no-cors", cache: "no-store", signal: controller.signal }).catch(() => {});
+  }
+  // Every held request has reached the server, so each holds a connection
+  // slot (HTTP/1.1) or a stream (HTTP/2) before the image is requested.
+  for (;;) {
+    const count = Number(await (await fetch(arrived(id), { cache: "no-store" })).text());
+    if (count >= 6) break;
+    await new Promise(resolve => t.step_timeout(resolve, 50));
+  }
+  const img = new Image();
+  const loaded = new Promise((resolve, reject) => {
+    img.onload = resolve;
+    img.onerror = () => reject(new Error("the image failed to load"));
+  });
+  img.src = `${h2}/images/green.png?netpend1=${id}`;
+  await Promise.race([loaded, new Promise((_, reject) => t.step_timeout(() => reject(new Error(
+    "the image did not load within 5 s while six requests to its HTTP/2 host waited for their answers")), 5000))]);
+  assert_true(img.complete, "the image is complete");
+}, "an image from an HTTP/2 host loads while six earlier requests to that host wait for their answers");
+</script>
+</body>
