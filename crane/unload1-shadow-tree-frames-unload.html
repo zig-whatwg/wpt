@@ -1,0 +1,62 @@
+<!doctype html>
+<meta charset=utf-8>
+<title>A frame in a shadow tree is a descendant navigable: it is unloaded with the frame whose document holds it</title>
+<link rel=help href="https://html.spec.whatwg.org/multipage/document-sequences.html#descendant-navigables">
+<link rel=help href="https://html.spec.whatwg.org/multipage/document-lifecycle.html#unload-a-document-and-its-descendants">
+<link rel=help href="https://html.spec.whatwg.org/multipage/browsing-the-web.html#checking-if-unloading-is-canceled">
+<script src=/resources/testharness.js></script>
+<script src=/resources/testharnessreport.js></script>
+<body>
+<script>
+// HTML "descendant navigables" collects the navigable containers among a
+// document's SHADOW-INCLUDING descendants, so a frame in a shadow tree is
+// asked about beforeunload and unloaded with the document that holds it, as
+// every frame of its document tree is (lane unload1, GitHub #121). Blink's
+// frame tree holds every subframe whatever tree its owner element is in.
+let log = [];
+
+// A frame holding, in a closed shadow tree, a frame of its own; both record
+// their beforeunload, pagehide and unload here.
+async function makeHolder(t) {
+  const outer = document.createElement('iframe');
+  outer.srcdoc = '<!doctype html><p>holder';
+  const outerLoaded = new Promise(resolve => outer.onload = resolve);
+  document.body.append(outer);
+  await outerLoaded;
+  t.add_cleanup(() => outer.remove());
+  const doc = outer.contentDocument;
+  const host = doc.body.appendChild(doc.createElement('div'));
+  const inner = doc.createElement('iframe');
+  inner.srcdoc = '<!doctype html><p>leaf';
+  const innerLoaded = new Promise(resolve => inner.onload = resolve);
+  host.attachShadow({mode: 'closed'}).append(inner);
+  await innerLoaded;
+  for (const [w, name] of [[outer.contentWindow, 'holder'], [inner.contentWindow, 'shadow']]) {
+    for (const type of ['beforeunload', 'pagehide', 'unload'])
+      w.addEventListener(type, () => log.push(name + ' ' + type));
+  }
+  return outer;
+}
+
+promise_test(async t => {
+  log = [];
+  const outer = await makeHolder(t);
+  const navigated = new Promise(resolve => outer.onload = resolve);
+  outer.srcdoc = '<!doctype html><p>next';
+  await navigated;
+  for (const name of ['holder', 'shadow']) {
+    for (const type of ['beforeunload', 'pagehide', 'unload'])
+      assert_in_array(name + ' ' + type, log, 'fired: ' + log.join(', '));
+  }
+}, 'a navigation of a frame fires beforeunload, pagehide and unload in the frame in its shadow tree');
+
+promise_test(async t => {
+  log = [];
+  const outer = await makeHolder(t);
+  outer.remove();
+  for (const name of ['holder', 'shadow']) {
+    for (const type of ['pagehide', 'unload'])
+      assert_in_array(name + ' ' + type, log, 'fired: ' + log.join(', '));
+  }
+}, 'removing a frame fires pagehide and unload in the frame in its shadow tree');
+</script>
