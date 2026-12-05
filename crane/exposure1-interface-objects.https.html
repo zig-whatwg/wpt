@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<meta charset="utf-8">
+<title>No interface object a browser does not expose, in a Window or a worker</title>
+<link rel=help href="https://webidl.spec.whatwg.org/#LegacyNoInterfaceObject">
+<link rel=help href="https://webidl.spec.whatwg.org/#es-interfaces">
+<script src="/resources/testharness.js"></script>
+<script src="/resources/testharnessreport.js"></script>
+<script src="/service-workers/service-worker/resources/test-helpers.sub.js"></script>
+<script src="resources/exposure1-interface-objects-list.js"></script>
+<body>
+<script>
+// Lane exposure1 (#30). Two kinds of interface have no property on a global:
+// one the IDL declares [LegacyNoInterfaceObject] (every WebGL extension
+// interface, SVGPathSegment; WebIDL 3.4.5), and one no browser exposes in
+// that global (golden rule 2; src/webidl/codegen/interface_object_removals.zig).
+// Each global also keeps a few names the browsers do expose.
+function check(report) {
+  assert_array_equals(report.present, [], `${report.kind} has a property for`);
+  assert_array_equals(report.missing, [], `${report.kind} lacks`);
+}
+
+test(() => {
+  const own = new Set(Object.getOwnPropertyNames(self));
+  check({
+    kind: 'window',
+    present: exposure1Hidden.window.filter((n) => own.has(n) || n in self),
+    missing: exposure1Kept.window.filter((n) => typeof self[n] !== 'function'),
+  });
+}, 'Window');
+
+promise_test(async () => {
+  const worker = new Worker('resources/exposure1-interface-objects-worker.js');
+  check(await new Promise((resolve) => worker.onmessage = (e) => resolve(e.data)));
+}, 'DedicatedWorkerGlobalScope');
+
+promise_test(async () => {
+  const worker = new SharedWorker('resources/exposure1-interface-objects-worker.js');
+  check(await new Promise((resolve) => worker.port.onmessage = (e) => resolve(e.data)));
+}, 'SharedWorkerGlobalScope');
+
+promise_test(async (t) => {
+  const scope = 'resources/exposure1-interface-objects-scope/';
+  const registration = await service_worker_unregister_and_register(t, 'resources/exposure1-interface-objects-worker.js', scope);
+  t.add_cleanup(() => registration.unregister());
+  await wait_for_state(t, registration.installing, 'activated');
+  const reply = new Promise((resolve) => navigator.serviceWorker.onmessage = (e) => resolve(e.data));
+  registration.active.postMessage('report');
+  check(await reply);
+}, 'ServiceWorkerGlobalScope');
+</script>
