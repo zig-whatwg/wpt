@@ -15,7 +15,14 @@ promise_test(async t => {
   assert_equals(media.networkState, media.NETWORK_NO_SOURCE);
   const first = document.createElement('source');
   first.src = 'data:audio/unsupported,bytes';
+  // Both sources have a URL, so each is a candidate the selection fetches.
+  // A source with no src after a FETCHED candidate fails gets no error event:
+  // the selection goes straight to waiting, as in Chrome and Safari (Blink
+  // HTMLMediaElement::MediaLoadingFailed -> HavePotentialSourceChild ->
+  // WaitForSourceChange; WebKit's mediaLoadingFailed the same) - Crane since
+  // blk8 81cdfa48b, the user ruling of 2026-11-28 (golden rule 2).
   const second = document.createElement('source');
+  second.src = 'data:audio/unsupported,more';
   const order = [];
   const done = Promise.all([first, second].map((source, index) => new Promise(resolve => {
     source.addEventListener('error', () => { order.push(index); resolve(); }, {once: true});
