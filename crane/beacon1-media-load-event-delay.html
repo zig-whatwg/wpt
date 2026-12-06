@@ -1,0 +1,136 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>A media element delays its document's load event until it has data or gives up, and preload=none defers its fetch until asked</title>
+<meta name="timeout" content="long">
+<!--
+  HTML 4.8.11.5: the resource selection algorithm sets the element's delaying-the-load-event flag
+  (step 4, Eager), and the media data processing steps clear it once readyState reaches
+  HAVE_CURRENT_DATA; a resource that fails (dedicated media source failure step 7) clears it too, and
+  preload=none suspends the load before it starts ("suspend" at once, the flag cleared).
+  The browsers (lane beacon1's probes, 2026-12-05, tmp/probes/beacon1/b2 and wpt/):
+  - Chrome 157 and Firefox 161 follow those steps: load at HAVE_CURRENT_DATA, after a failing
+    resource's error (Firefox clears the flag as readyState reaches HAVE_CURRENT_DATA, before
+    loadeddata is dispatched, so only the readyState is asserted);
+  - Safari 27.0.1 delays the load event until the element's FETCH ends, whatever its readyState: at
+    its load the element can still be at HAVE_NOTHING, and a failing resource's error comes after.
+  So every subtest holds in all three but two, which pin the steps Chrome, Firefox and the spec share
+  and which Safari fails: readyState at load, and a failing resource's error before load.
+  Each case is a frame whose own load event is the one measured. Its resource starts to arrive half a
+  second after it is asked for, then comes 8 KiB every half second: the element reaches
+  HAVE_CURRENT_DATA (or fails) long before the fetch ends, which would suspend it - the other way the
+  delay ends - and the data never stops long enough to count as stalled (Chrome stops delaying the
+  load event at "stalled", 3 s without progress: HTMLMediaElement::ProgressEventTimerFired). The WAV
+  is decoded by all four engines (Crane through its platform's decoder).
+
+  preload=none (lane beacon1b, [ruling beacon1-3]): resource fetch algorithm step 6, "If mode is
+  remote", substep 1 is optional - "the expected behavior if the user agent intends to not attempt
+  to fetch the resource until the user requests it explicitly (e.g. as a way to implement the
+  preload attribute's none keyword)" - and all three browsers take it (Blink
+  HTMLMediaElement::DeferLoad, Gecko SuspendLoad, WebKit's postponed prepareToPlay): suspend at once,
+  NETWORK_IDLE, the load event no longer delayed, nothing fetched until play(), an explicit load()
+  or the preload attribute leaving none.
+-->
+<script src="/resources/testharness.js"></script>
+<script src="/resources/testharnessreport.js"></script>
+<body>
+<script>
+const trickle = "pipe=trickle(d0.5:8192:d0.5:r2)";
+const wav = "/webaudio/resources/sin_440Hz_-6dBFS_1s.wav?" + trickle;
+// No media at all, served as audio/wav (WPT's own 180 KB testharness.js).
+const notMedia = "/resources/testharness.js?pipe=header(Content-Type,audio/wav)|" + trickle.slice(5);
+
+// A frame holding one audio element; resolves with what the element was at the frame's load event.
+function atFrameLoad(t, attributes) {
+  const frame = document.createElement("iframe");
+  t.add_cleanup(() => frame.remove());
+  const id = String(Math.random()).slice(2);
+  const loaded = new Promise(resolve => {
+    addEventListener("message", function listener(e) {
+      if (e.data.id !== id) return;
+      removeEventListener("message", listener);
+      resolve(e.data);
+    });
+  });
+  frame.srcdoc = `<audio ${attributes}></audio><script>
+    const a = document.querySelector("audio");
+    const events = [];
+    for (const name of ["loadedmetadata", "loadeddata", "suspend", "error"]) {
+      a.addEventListener(name, () => events.push(name));
+    }
+    addEventListener("load", () => parent.postMessage({id: "${id}", at: performance.now(),
+      readyState: a.readyState, networkState: a.networkState, error: a.error ? a.error.code : null,
+      events}, "*"));
+  <\/script>`;
+  document.body.appendChild(frame);
+  return loaded;
+}
+
+// One frame per resource and attributes, its state read by every subtest that asks about it.
+const frames = new Map();
+function frameLoad(t, attributes) {
+  if (!frames.has(attributes)) frames.set(attributes, atFrameLoad(t, attributes));
+  return frames.get(attributes);
+}
+
+// Before the resource's first bytes there is nothing to have and nothing to fail on.
+const firstBytesMs = 450;
+
+promise_test(async t => {
+  const state = await frameLoad(t, `preload="auto" src="${wav}"`);
+  assert_greater_than_equal(state.at, firstBytesMs, "the frame's load came after the resource began");
+}, "a media element delays its document's load event while its resource has not begun to arrive");
+
+promise_test(async t => {
+  const state = await frameLoad(t, `preload="auto" src="${wav}"`);
+  assert_greater_than_equal(state.readyState, HTMLMediaElement.HAVE_CURRENT_DATA, "readyState at load");
+  assert_equals(state.error, null, "no error");
+}, "a media element delays its document's load event until readyState reaches HAVE_CURRENT_DATA");
+
+promise_test(async t => {
+  const state = await frameLoad(t, `preload="none" src="${wav}"`);
+  assert_equals(state.readyState, HTMLMediaElement.HAVE_NOTHING, "readyState at load");
+  assert_equals(state.networkState, HTMLMediaElement.NETWORK_IDLE, "networkState at load");
+  assert_false(state.events.includes("loadeddata"), "no data before load: " + state.events);
+}, "preload=none does not delay the document's load event");
+
+promise_test(async t => {
+  const state = await frameLoad(t, `preload="auto" src="${notMedia}"`);
+  assert_greater_than_equal(state.at, firstBytesMs, "the frame's load came after the resource began");
+}, "a resource that will fail delays the load event while it has not begun to arrive");
+
+promise_test(async t => {
+  const state = await frameLoad(t, `preload="auto" src="${notMedia}"`);
+  assert_equals(state.error, MediaError.MEDIA_ERR_SRC_NOT_SUPPORTED, "the resource failed before load");
+  assert_equals(state.readyState, HTMLMediaElement.HAVE_NOTHING, "readyState at load");
+  assert_true(state.events.includes("error"), "error came before load: " + state.events);
+}, "a resource that fails stops delaying the load event at its error");
+
+// An element of this document with preload=none: after its deferral (suspend), `action` asks for the
+// resource, and the element must then reach `want`.
+function deferredThen(t, action, want) {
+  const a = document.createElement("audio");
+  a.preload = "none";
+  a.muted = true;
+  t.add_cleanup(() => { a.removeAttribute("src"); a.load(); a.remove(); });
+  document.body.appendChild(a);
+  return new Promise((resolve, reject) => {
+    a.addEventListener("suspend", t.step_func(() => {
+      assert_equals(a.networkState, HTMLMediaElement.NETWORK_IDLE, "networkState while deferred");
+      assert_equals(a.readyState, HTMLMediaElement.HAVE_NOTHING, "readyState while deferred");
+      a.addEventListener(want, resolve, {once: true});
+      a.addEventListener("error", () => reject(new Error("error " + (a.error && a.error.code))), {once: true});
+      action(a);
+    }), {once: true});
+    a.src = "/webaudio/resources/sin_440Hz_-6dBFS_1s.wav";
+  });
+}
+
+promise_test(t => deferredThen(t, a => a.play().catch(() => {}), "loadeddata"),
+  "play() starts a preload=none element's deferred fetch");
+
+promise_test(t => deferredThen(t, a => { a.preload = "auto"; }, "loadeddata"),
+  "the preload attribute leaving none starts the deferred fetch");
+
+promise_test(t => deferredThen(t, a => a.load(), "loadedmetadata"),
+  "an explicit load() fetches a preload=none element's resource");
+</script>
