@@ -1,0 +1,74 @@
+<!doctype html>
+<meta charset=utf-8>
+<title>A frame whose container document stops being fully active is not fully active</title>
+<link rel=help href="https://html.spec.whatwg.org/multipage/document-sequences.html#fully-active">
+<link rel=help href="https://html.spec.whatwg.org/multipage/nav-history-apis.html#shared-history-push/replace-state-steps">
+<script src=/resources/testharness.js></script>
+<script src=/resources/testharnessreport.js></script>
+<body>
+<script>
+// HTML "fully active": the active document of a navigable that is a
+// top-level traversable, or whose container document is fully active. A
+// frame inside a frame: when the outer frame navigates away or is removed,
+// the inner frame's document is not fully active either, so its
+// history.pushState throws SecurityError and a timer it set does not fire.
+// The inner frame sits in the outer document's tree or in a shadow tree of
+// it (lane shadowframe1, queue 226: the container chain is implied in Crane
+// because each of these ends the inner frame too).
+async function nested(t, shadow) {
+  const outer = document.createElement('iframe');
+  outer.srcdoc = '<!doctype html><body>outer';
+  const loaded = new Promise(resolve => outer.onload = resolve);
+  document.body.append(outer);
+  await loaded;
+  t.add_cleanup(() => outer.remove());
+  const doc = outer.contentDocument;
+  const inner = doc.createElement('iframe');
+  inner.srcdoc = '<!doctype html><body>inner';
+  const innerLoaded = new Promise(resolve => inner.onload = resolve);
+  if (shadow) doc.body.appendChild(doc.createElement('div')).attachShadow({mode: 'open'}).append(inner);
+  else doc.body.append(inner);
+  await innerLoaded;
+  return {outer, innerWindow: inner.contentWindow};
+}
+
+function pushStateError(w) {
+  try {
+    w.history.pushState(null, '');
+    return 'no exception';
+  } catch (e) {
+    return e.name;
+  }
+}
+
+for (const shadow of [false, true]) {
+  const where = shadow ? ' (the inner frame in a shadow tree)' : '';
+  promise_test(async t => {
+    const {outer, innerWindow} = await nested(t, shadow);
+    // Until the outer frame's new document has loaded, the inner frame may
+    // still be fully active (the navigation is not done), so its timer may
+    // run then; once that load has fired, it must not.
+    let loadedNext = false;
+    let firedAfterLoad = false;
+    innerWindow.setTimeout(() => { firedAfterLoad = loadedNext; }, 100);
+    const navigated = new Promise(resolve => outer.onload = resolve);
+    outer.srcdoc = '<!doctype html><body>next';
+    await navigated;
+    loadedNext = true;
+    assert_equals(pushStateError(innerWindow), 'SecurityError', 'pushState in the inner frame');
+    await new Promise(resolve => t.step_timeout(resolve, 300));
+    assert_false(firedAfterLoad, 'the inner frame\'s timer fired after the outer frame\'s new document loaded');
+  }, 'the inner frame is not fully active once the outer frame navigates away' + where);
+
+  promise_test(async t => {
+    const {outer, innerWindow} = await nested(t, shadow);
+    let fired = false;
+    innerWindow.setTimeout(() => { fired = true; }, 50);
+    outer.remove();
+    assert_equals(pushStateError(innerWindow), 'SecurityError', 'pushState in the inner frame');
+    await new Promise(resolve => t.step_timeout(resolve, 200));
+    assert_false(fired, 'the inner frame\'s timer fired');
+  }, 'the inner frame is not fully active once the outer frame is removed' + where);
+}
+</script>
+</body>
