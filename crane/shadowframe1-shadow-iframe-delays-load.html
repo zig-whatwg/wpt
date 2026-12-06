@@ -1,0 +1,77 @@
+<!doctype html>
+<meta charset=utf-8>
+<title>An iframe in a shadow tree delays its node document's load event</title>
+<link rel=help href="https://html.spec.whatwg.org/multipage/iframe-embed-object.html#potentially-delays-the-load-event">
+<link rel=help href="https://html.spec.whatwg.org/multipage/parsing.html#the-end">
+<script src=/resources/testharness.js></script>
+<script src=/resources/testharnessreport.js></script>
+<body>
+<script>
+// HTML 4.8.5: an element that potentially delays the load event (iframe,
+// frame, object, embed) delays the load event of its NODE DOCUMENT while its
+// content navigable's active document is not ready for post-load tasks, its
+// navigable is delaying load events, or anything delays that document's load
+// event. An element in a shadow tree has the shadow host's document as its
+// node document, so "the end" step 10 waits for its frame as for any other.
+// Blink's Document::AllDescendantsAreComplete, WebKit's
+// FrameLoader::allChildrenAreComplete and Gecko's nsDocLoader::IsBusy walk
+// the frame tree, which holds every subframe whatever tree its owner is in
+// (lane shadowframe1, queue 225).
+const loaded = new Set();
+const windowLoaded = new Promise(resolve => addEventListener('load', resolve));
+function watch(name, frame) {
+  frame.addEventListener('load', () => loaded.add(name));
+}
+function slowFrame(name) {
+  const frame = document.createElement('iframe');
+  frame.src = '/common/blank.html?pipe=trickle(d1)&' + name;
+  watch(name, frame);
+  return frame;
+}
+</script>
+<div id=open-host></div>
+<script>
+document.getElementById('open-host').attachShadow({mode: 'open'}).append(slowFrame('open'));
+</script>
+<div id=closed-host></div>
+<script>
+document.getElementById('closed-host').attachShadow({mode: 'closed'}).append(slowFrame('closed'));
+</script>
+<div id=declarative-host><template shadowrootmode=open><iframe src="/common/blank.html?pipe=trickle(d1)&declarative"></iframe></template></div>
+<script>
+watch('declarative', document.getElementById('declarative-host').shadowRoot.querySelector('iframe'));
+</script>
+<div id=nested-host></div>
+<script>
+{
+  const outer = document.getElementById('nested-host').attachShadow({mode: 'closed'});
+  const inner = outer.appendChild(document.createElement('div')).attachShadow({mode: 'open'});
+  inner.append(slowFrame('nested'));
+}
+</script>
+<div id=busy-host></div>
+<script>
+{
+  // The frame's own navigation ends at once (srcdoc); its document's image
+  // delays that document's load event, and so its node document's.
+  const frame = document.createElement('iframe');
+  frame.srcdoc = '<!doctype html><img src="/images/green.png?pipe=trickle(d1)&busy">';
+  watch('busy', frame);
+  document.getElementById('busy-host').attachShadow({mode: 'open'}).append(frame);
+}
+</script>
+<script>
+for (const [name, what] of [
+  ['open', 'an iframe in an open shadow root'],
+  ['closed', 'an iframe in a closed shadow root'],
+  ['declarative', 'an iframe in a declarative shadow root'],
+  ['nested', 'an iframe in a shadow root inside another shadow root'],
+  ['busy', 'an iframe in a shadow root whose document has a loading image'],
+]) {
+  promise_test(async () => {
+    await windowLoaded;
+    assert_true(loaded.has(name), 'the frame fired load before the window did');
+  }, what + ' delays the window load event');
+}
+</script>
+</body>
