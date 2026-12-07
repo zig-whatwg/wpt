@@ -22,7 +22,13 @@ promise_test(async t => {
   });
   const rc2 = await rc1.navigateToNew();
   const popup = await rc2.addWindow();
-  t.add_cleanup(() => popup.executeScript(() => close()).catch(() => {}));
+  // The popup closes itself, so its executor's reply to that script races the
+  // close: the reply is sent from the popup's document, which the "definitely
+  // close" task that close() queues destroys next, aborting its fetches (HTML
+  // "destroy a document" -> "abort a document" step 2). Nothing awaits that
+  // reply; the runner closes a window a file leaves open before the next file,
+  // as wptrunner's close_old_windows does.
+  t.add_cleanup(() => { popup.executeScript(() => close()).catch(() => {}); });
 
   // Heartbeats on a BroadcastChannel, which needs no network.
   const name = token();
