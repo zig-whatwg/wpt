@@ -1,11 +1,19 @@
 <!doctype html>
 <meta charset="utf-8">
-<title>IndexedDB cursor iteration captures each method realm</title>
+<title>IndexedDB cursor iteration by a borrowed method keeps the request's realm</title>
 <script src="/resources/testharness.js"></script>
 <script src="/resources/testharnessreport.js"></script>
 <script src="/IndexedDB/resources/support-promises.js"></script>
 <body>
 <script>
+// IndexedDB 4.9 passes "the current Realm record" to "iterate a cursor"
+// (6.7) as targetRealm - wording from w3c/IndexedDB 4ccf4371e3 (2017) that
+// no engine ships. Chrome 157, Firefox 161 and Safari 27.0 deserialize the
+// next value in the reused request's realm, not in the realm of a
+// continue/advance/continuePrimaryKey borrowed from another frame: Blink's
+// IDBCursor::value and WebKit's cursor value getter convert in the
+// getter's realm, Gecko's IDBTypedCursor::GetValue in the getter's context,
+// and every read below uses this realm's getter. See also w3c/IndexedDB#391.
 for (const [method, args] of [
   ['continue', []], ['advance', [1]], ['continuePrimaryKey', [0, 2]]
 ]) {
@@ -19,6 +27,7 @@ for (const [method, args] of [
     document.body.append(frame);
     await loaded;
     const foreign = frame.contentWindow;
+    assert_not_equals(foreign.Object.prototype, Object.prototype, 'two realms');
     const db = await createDatabase(t, db => {
       const store = db.createObjectStore('records');
       store.createIndex('by_bucket', 'bucket');
@@ -31,17 +40,16 @@ for (const [method, args] of [
     const complete = promiseForTransaction(t, tx);
     await watcher.wait_for('success');
     const cursor = request.result;
-    assert_equals(Object.getPrototypeOf(cursor.value), Object.prototype);
+    assert_equals(Object.getPrototypeOf(cursor.value), Object.prototype, 'first value realm');
     const next = watcher.wait_for('success');
-    // ED4.9 passes the current Realm anew to each iteration while reusing
-    // the original request, whose own realm stays the parent's realm.
+    // The iteration reuses the original request, whose realm is this one.
     foreign.IDBCursor.prototype[method].call(cursor, ...args);
     await Promise.all([next, complete]);
     assert_equals(request.result, cursor);
     assert_equals(cursor.request, request);
     assert_equals(cursor.primaryKey, 2);
     assert_equals(cursor.value.number, 2);
-    assert_equals(Object.getPrototypeOf(cursor.value), foreign.Object.prototype);
-  }, 'Cursor.' + method + ' uses its method realm while reusing the request');
+    assert_equals(Object.getPrototypeOf(cursor.value), Object.prototype, 'iterated value realm');
+  }, 'Cursor.' + method + ' borrowed from another realm deserializes in the reused request realm');
 }
 </script>

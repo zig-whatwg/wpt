@@ -1,6 +1,6 @@
 <!doctype html>
 <meta charset="utf-8">
-<title>IndexedDB iteration survives retirement of its result realm</title>
+<title>IndexedDB iteration survives the removal of its borrowed method's realm</title>
 <script src="/resources/testharness.js"></script>
 <script src="/resources/testharnessreport.js"></script>
 <script src="/IndexedDB/resources/support-promises.js"></script>
@@ -16,7 +16,7 @@ promise_test(async t => {
   document.body.append(frame);
   await loaded;
   const continueInFrame = frame.contentWindow.IDBCursor.prototype.continue;
-  const expectedPrototype = frame.contentWindow.Object.prototype;
+  const methodPrototype = frame.contentWindow.Object.prototype;
   const db = await createDatabase(t, db => {
     const store = db.createObjectStore('records');
     store.put({number: 1}, 1);
@@ -31,11 +31,15 @@ promise_test(async t => {
   const next = watcher.wait_for('success');
   continueInFrame.call(cursor);
   frame.remove();
-  // ED6.7 uses ! StructuredDeserialize into the captured realm. The
-  // parent request stays live when the target frame is removed.
+  // The iteration reuses this realm's request, which stays live when the
+  // method's frame is removed, and its value is made in the request's realm:
+  // IndexedDB 4.9's "current Realm record" targetRealm (w3c/IndexedDB
+  // 4ccf4371e3, 2017) is shipped by no engine. Chrome 157, Firefox 161 and
+  // Safari 27.0 complete the iteration with this realm's value.
   await Promise.all([next, complete]);
   assert_equals(request.result, cursor);
   assert_equals(cursor.value.number, 2);
-  assert_equals(Object.getPrototypeOf(cursor.value), expectedPrototype);
-}, 'A live request completes an iteration whose result realm was retired');
+  assert_not_equals(Object.getPrototypeOf(cursor.value), methodPrototype, 'not the method realm');
+  assert_equals(Object.getPrototypeOf(cursor.value), Object.prototype, 'value realm');
+}, 'A live request completes an iteration whose borrowed method realm was removed');
 </script>

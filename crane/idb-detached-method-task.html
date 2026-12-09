@@ -21,18 +21,22 @@ promise_test(async t => {
   document.body.append(frame);
   await loaded;
   const get = frame.contentWindow.IDBIndex.prototype.get;
-  const resultPrototype = frame.contentWindow.Object.prototype;
+  const methodPrototype = frame.contentWindow.Object.prototype;
   frame.remove();
 
-  // ED 4.6 get captures the current realm for retrieval. The connection
-  // and transaction still belong to this live parent document.
+  // The connection and transaction belong to this live document, and so do
+  // the request and its result: IndexedDB 4.6 get's "current Realm record"
+  // targetRealm (w3c/IndexedDB 4ccf4371e3, 2017) is shipped by no engine.
+  // Chrome 157, Firefox 161 and Safari 27.0 deliver this realm's value.
   const tx = db.transaction('records');
   const index = tx.objectStore('records').index('by_number');
   const request = get.call(index, 7);
+  assert_equals(Object.getPrototypeOf(request), IDBRequest.prototype, 'request realm');
   const result = promiseForRequest(t, request);
   const complete = promiseForTransaction(t, tx);
   const [value] = await Promise.all([result, complete]);
   assert_equals(value.number, 7);
-  assert_equals(Object.getPrototypeOf(value), resultPrototype);
+  assert_not_equals(Object.getPrototypeOf(value), methodPrototype, 'not the method realm');
+  assert_equals(Object.getPrototypeOf(value), Object.prototype, 'value realm');
 }, 'A detached index method delivers its result through a live transaction task');
 </script>

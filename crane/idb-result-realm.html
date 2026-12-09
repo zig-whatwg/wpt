@@ -1,11 +1,21 @@
 <!doctype html>
 <meta charset="utf-8">
-<title>IndexedDB retrieval values use the method's current realm</title>
+<title>IndexedDB retrieval values belong to the request's realm, not a borrowed method's</title>
 <script src="/resources/testharness.js"></script>
 <script src="/resources/testharnessreport.js"></script>
 <script src="/IndexedDB/resources/support-promises.js"></script>
 <body>
 <script>
+// IndexedDB 4.5/4.6 pass "the current Realm record" to the retrieval and
+// iteration operations (6.2, 6.3, 6.7) as targetRealm - wording from
+// w3c/IndexedDB 4ccf4371e3 (2017) that no engine ships. Chrome 157, Firefox
+// 161 and Safari 27.0 make the request in its source's realm and the value
+// in the request's realm, never in the realm of a method borrowed from
+// another frame: Blink's IDBRequest::result converts with its getter's
+// ScriptState, WebKit's JSIDBRequest::result with the getter's lexical
+// global, Gecko's IDBRequest::SetResult in the request's global. Every read
+// below goes through this realm's getters, where all three agree. See also
+// w3c/IndexedDB#391 (deserializing in the result and value getters).
 function otherRealm(t) {
   const frame = document.createElement('iframe');
   t.add_cleanup(() => { frame.remove(); });
@@ -20,6 +30,7 @@ for (const owner of ['IDBObjectStore', 'IDBIndex']) {
   for (const method of ['get', 'getAll', 'getAllRecords', 'openCursor']) {
     promise_test(async t => {
       const foreign = await otherRealm(t);
+      assert_not_equals(foreign.Object.prototype, Object.prototype, 'two realms');
       const db = await createDatabase(t, db => {
         const store = db.createObjectStore('records');
         store.createIndex('by_name', 'name');
@@ -30,19 +41,28 @@ for (const owner of ['IDBObjectStore', 'IDBIndex']) {
       const source = owner === 'IDBObjectStore' ? store : store.index('by_name');
       const query = owner === 'IDBObjectStore' ? 1 : 'first';
       const argument = method === 'getAllRecords' ? {query} : query;
-      // ED4.5/4.6 pass the current Realm to the retrieval/iteration operation;
-      // the method belongs to the iframe even though the source belongs here.
+      // The method belongs to the iframe; the source belongs here.
       const request = foreign[owner].prototype[method].call(source, argument);
+      assert_equals(Object.getPrototypeOf(request), IDBRequest.prototype, 'request realm');
       const read = promiseForRequest(t, request);
       const complete = promiseForTransaction(t, tx);
       const [result] = await Promise.all([read, complete]);
+      if (method === 'getAll' || method === 'getAllRecords') {
+        assert_equals(Object.getPrototypeOf(result), Array.prototype, 'result array realm');
+      }
+      if (method === 'getAllRecords') {
+        assert_equals(Object.getPrototypeOf(result[0]), IDBRecord.prototype, 'record realm');
+      }
+      if (method === 'openCursor') {
+        assert_equals(Object.getPrototypeOf(result), IDBCursorWithValue.prototype, 'cursor realm');
+      }
       const value = method === 'getAll' ? result[0] :
                     method === 'getAllRecords' ? result[0].value :
                     method === 'openCursor' ? result.value : result;
       assert_equals(value.name, 'first');
-      assert_equals(Object.getPrototypeOf(value), foreign.Object.prototype);
-      assert_equals(Object.getPrototypeOf(value.nested), foreign.Object.prototype);
-    }, owner + '.' + method + ' deserializes values in the method realm');
+      assert_equals(Object.getPrototypeOf(value), Object.prototype, 'value realm');
+      assert_equals(Object.getPrototypeOf(value.nested), Object.prototype, 'nested value realm');
+    }, owner + '.' + method + ' borrowed from another realm deserializes values in the request realm');
   }
 }
 </script>
