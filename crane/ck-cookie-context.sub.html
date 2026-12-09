@@ -6,7 +6,7 @@
 <script src="/common/get-host-info.sub.js"></script>
 <script>
 test(() => {
-  const popup = window.open(get_host_info().HTTP_REMOTE_ORIGIN + '/crane/ck-cookie-context-child.html');
+  const popup = window.open(get_host_info().HTTP_REMOTE_ORIGIN + '/crane/resources/ck-cookie-context-child.html');
   add_completion_callback(() => popup.close());
   fetch_tests_from_window(popup);
 }, 'Collect cookie command context assertions');

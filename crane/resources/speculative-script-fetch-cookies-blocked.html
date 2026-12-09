@@ -1,0 +1,10 @@
+<!DOCTYPE html>
+<meta charset="utf-8">
+<!-- The parent set crane_speculative_present before loading this frame: the
+     speculative fetch of the script below, made while the slow script blocks
+     the parser, carries it. -->
+<script src="/common/slow.py?delay=600&speculative-cookie-frame-blocker"></script>
+<script src="/cookies/resources/list-cookies-for-script.py?speculative-frame-blocked"></script>
+<script>
+parent.postMessage({ frame: "resources/speculative-script-fetch-cookies-blocked.html", cookies: self._cookies }, "*");
+</script>

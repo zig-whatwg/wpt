@@ -1,0 +1,68 @@
+<!DOCTYPE html>
+<meta charset="utf-8">
+<title>A parser-inserted script takes what the speculative HTML parser fetched for it while a script blocked the parser, with the cookies of that moment</title>
+<link rel=help href="https://html.spec.whatwg.org/multipage/parsing.html#speculative-html-parsing">
+<link rel=help href="https://fetch.spec.whatwg.org/#populate-request-from-client">
+<script src="/resources/testharness.js"></script>
+<script src="/resources/testharnessreport.js"></script>
+<!--
+  Parser-blocking: while it loads, the speculative parser reads on and fetches
+  the two scripts below (HTML 13.2.8) - before the inline script between them
+  has run. Each element then takes that response; neither is fetched again
+  after the document.cookie write. Chrome 157, Firefox 161 and Safari 27
+  measured on 2026-12-09 (a probe echoing each request's Cookie header): all
+  three send one request per script, before the write, with no cookie - also
+  when the blocking script answers at once - and pass this file.
+-->
+<script src="/common/slow.py?delay=600&speculative-cookie-blocker"></script>
+<script>
+document.cookie = "crane_speculative_written=1; path=/";
+</script>
+<script src="/cookies/resources/list-cookies-for-script.py?speculative-classic"></script>
+<script>
+const classic = self._cookies;
+self._cookies = undefined;
+</script>
+<script type="module" src="/cookies/resources/list-cookies-for-script.py?speculative-module"></script>
+<script>
+const loaded = new Promise(resolve => window.addEventListener("load", resolve));
+const clearCookie = name => { document.cookie = `${name}=; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/`; };
+
+test(t => {
+  t.add_cleanup(() => clearCookie("crane_speculative_written"));
+  assert_true(Array.isArray(classic), "the script ran");
+  assert_false(classic.includes("crane_speculative_written"), "cookies: " + classic);
+}, "a classic script fetched speculatively while a script blocked the parser is not fetched again after a later document.cookie write");
+
+promise_test(async () => {
+  await loaded;
+  assert_true(Array.isArray(self._cookies), "the module ran");
+  assert_false(self._cookies.includes("crane_speculative_written"), "cookies: " + self._cookies);
+}, "a module script fetched speculatively while a script blocked the parser is not fetched again after a later document.cookie write");
+
+// A frame's document, loaded after its cookie is set, reports what its
+// parser-inserted script's request carried.
+const frameCookies = async (t, path, cookie) => {
+  t.add_cleanup(() => clearCookie(cookie));
+  const reported = new Promise(resolve => window.addEventListener("message", function listener(e) {
+    if (e.data && e.data.frame === path) {
+      window.removeEventListener("message", listener);
+      resolve(e.data.cookies);
+    }
+  }));
+  const iframe = document.createElement("iframe");
+  t.add_cleanup(() => iframe.remove());
+  iframe.src = path;
+  document.body.append(iframe);
+  return reported;
+};
+
+promise_test(async t => {
+  await loaded;
+  document.cookie = "crane_speculative_present=1; path=/";
+  const cookies = await frameCookies(t, "resources/speculative-script-fetch-cookies-blocked.html", "crane_speculative_present");
+  assert_true(Array.isArray(cookies), "the frame's script ran");
+  assert_true(cookies.includes("crane_speculative_present"), "cookies: " + cookies);
+}, "a speculative fetch is populated from its client: it carries the cookies the document has");
+
+</script>

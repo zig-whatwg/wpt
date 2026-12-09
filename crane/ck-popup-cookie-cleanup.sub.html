@@ -8,7 +8,7 @@
 <script>
 test(t => {
   const popup = window.open(get_host_info().HTTP_REMOTE_ORIGIN +
-                           '/crane/ck-popup-cookie-cleanup-child.html');
+                           '/crane/resources/ck-popup-cookie-cleanup-child.html');
   add_completion_callback(() => popup.close());
   fetch_tests_from_window(popup);
 }, 'Collect a cookie test from a cross-origin popup');

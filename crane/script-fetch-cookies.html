@@ -8,24 +8,37 @@
 // A no-CORS classic script and a CORS module script, both same-origin:
 // credentials mode "include" and "same-origin" both send the document's
 // cookies, which reach the request through its client.
-document.cookie = "crane_script_fetch=1; path=/";
-</script>
-<script src="/cookies/resources/list-cookies-for-script.py?classic"></script>
-<script>
-const classic = self._cookies;
-self._cookies = undefined;
-test(() => {
-  assert_true(Array.isArray(classic), "the script ran");
-  assert_true(classic.includes("crane_script_fetch"), "cookies: " + classic);
+//
+// The scripts are inserted after the cookie is written. A parser-inserted
+// script after this one would be fetched by the speculative HTML parser
+// while testharness.js blocks the parser - before the write - and take that
+// response: Chrome 157, Firefox 161 and Safari 27 all do (2026-12-09), and
+// speculative-script-fetch-cookies.html pins it.
+const clearCookie = () => { document.cookie = "crane_script_fetch=; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/"; };
+const loadScript = (src, type) => new Promise((resolve, reject) => {
+  const script = document.createElement("script");
+  if (type) script.type = type;
+  script.src = src;
+  script.onload = resolve;
+  script.onerror = () => reject(new Error("the script did not load"));
+  document.head.append(script);
+});
+
+promise_test(async t => {
+  t.add_cleanup(clearCookie);
+  document.cookie = "crane_script_fetch=1; path=/";
+  self._cookies = undefined;
+  await loadScript("/cookies/resources/list-cookies-for-script.py?classic");
+  assert_true(Array.isArray(self._cookies), "the script ran");
+  assert_true(self._cookies.includes("crane_script_fetch"), "cookies: " + self._cookies);
 }, "a classic script's request carries the document's cookies");
-</script>
-<script type="module" src="/cookies/resources/list-cookies-for-script.py?module"></script>
-<script>
-async_test(t => {
-  window.addEventListener("load", t.step_func_done(() => {
-    document.cookie = "crane_script_fetch=; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/";
-    assert_true(Array.isArray(self._cookies), "the module ran");
-    assert_true(self._cookies.includes("crane_script_fetch"), "cookies: " + self._cookies);
-  }));
+
+promise_test(async t => {
+  t.add_cleanup(clearCookie);
+  document.cookie = "crane_script_fetch=1; path=/";
+  self._cookies = undefined;
+  await loadScript("/cookies/resources/list-cookies-for-script.py?module", "module");
+  assert_true(Array.isArray(self._cookies), "the module ran");
+  assert_true(self._cookies.includes("crane_script_fetch"), "cookies: " + self._cookies);
 }, "a module script's request carries the document's cookies");
 </script>

@@ -9,6 +9,10 @@
 // worker - from the page's thread, while the worker's thread is inside it. A
 // worker that did not end would keep its thread, and the Browser's end, which
 // joins every worker thread, would never return: the file would time out.
+// The Atomics.wait case needs SharedArrayBuffer, which is exposed only where
+// the agent cluster is cross-origin isolated (as Chrome, Firefox and Safari
+// ship it): this page is https with COOP same-origin and COEP require-corp
+// (its .headers), and its blob: workers inherit that.
 function blobWorker(source) {
   const url = URL.createObjectURL(new Blob([source], { type: "text/javascript" }));
   const worker = new Worker(url);

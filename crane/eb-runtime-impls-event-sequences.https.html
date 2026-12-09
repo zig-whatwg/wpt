@@ -6,6 +6,7 @@
 <script src="/resources/testharness.js"></script>
 <script src="/resources/testharnessreport.js"></script>
 <body>
+<!-- https: PointerEvent's getCoalescedEvents() is [SecureContext] (Pointer Events 3 IDL). -->
 <div id="outer"><span id="inner"></span></div>
 <iframe id="frame" srcdoc="<p>frame</p>"></iframe>
 <script>

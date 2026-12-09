@@ -7,6 +7,10 @@
 <script>
 // A dedicated worker's agent has [[CanBlock]] true: Atomics.wait blocks its
 // thread - its own, not its page's.
+// SharedArrayBuffer is exposed only where the agent cluster is cross-origin
+// isolated (as Chrome, Firefox and Safari ship it), so this page is https
+// with COOP same-origin and COEP require-corp (its .headers), and its blob:
+// worker inherits that.
 function blobWorker(source) {
   const url = URL.createObjectURL(new Blob([source], { type: "text/javascript" }));
   const worker = new Worker(url);
