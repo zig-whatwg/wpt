@@ -1,0 +1,33 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>pages3: a parent whose load is measured</title>
+<!--
+  The parent of pages3-child-resource-after-load.html's cases. Its own image is held one second
+  (WPT's trickle pipe),
+  so its load is still to come when its child, which loads at once, starts a resource after its own
+  load event; that resource is held four seconds. At its load the parent reports what its child (or
+  grandchild) holds: whether the resource started and whether it ended.
+-->
+<body>
+<script>
+const params = new URLSearchParams(location.search);
+const kase = params.get("case");
+const own = new Image();
+// On a host of its own: six parents' held images on the page's host would take all six of its
+// HTTP/1.1 connections, and the children's documents would wait behind them.
+own.src = location.protocol + "//www1." + location.host + "/images/green.png?pipe=trickle(d1)&parent=" + Math.random();
+document.body.appendChild(own);
+const frame = document.createElement("iframe");
+frame.src = "pages3-child.html?" + params;
+document.body.appendChild(frame);
+addEventListener("load", () => {
+  let holder = frame.contentWindow;
+  if (kase === "img-after-load-in-grandchild") holder = holder.frames[0];
+  parent.postMessage({
+    case: kase,
+    started: !!holder.heldStarted,
+    ended: !!holder.heldEnded,
+    ownEnded: own.complete,
+  }, "*");
+});
+</script>

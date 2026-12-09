@@ -1,0 +1,41 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>pages3: a child that starts a held resource</title>
+<!-- See pages3-child-resource-after-load.html: `case` says what this document starts, and when. -->
+<body>
+<script>
+const params = new URLSearchParams(location.search);
+const kase = params.get("case");
+// Held four seconds by WPT's trickle pipe, on a host of its own (pages3-parent.html says why); a
+// fresh URL each time, so nothing is reused.
+const held = (path) => location.protocol + "//www2." + location.host + path + "?pipe=trickle(d4)&held=" + Math.random();
+window.heldStarted = false;
+window.heldEnded = false;
+function startImage(attach) {
+  const image = new Image();
+  image.onload = image.onerror = () => { window.heldEnded = true; };
+  image.src = held("/images/green.png");
+  if (attach) document.body.appendChild(image);
+  window.heldStarted = true;
+}
+function startFrame() {
+  const frame = document.createElement("iframe");
+  frame.onload = () => { window.heldEnded = true; };
+  frame.src = held("/common/blank.html");
+  document.body.appendChild(frame);
+  window.heldStarted = true;
+}
+if (kase === "img-while-loading") startImage(true);
+if (kase === "img-after-load-in-grandchild") {
+  const grandchild = document.createElement("iframe");
+  grandchild.src = "pages3-child.html?case=img-after-load";
+  document.body.appendChild(grandchild);
+}
+addEventListener("load", () => {
+  if (kase === "img-in-load-handler") startImage(true);
+  if (kase === "img-after-load") step(() => startImage(true));
+  if (kase === "unattached-img-after-load") step(() => startImage(false));
+  if (kase === "iframe-after-load") step(startFrame);
+});
+function step(run) { setTimeout(run, 50); }
+</script>

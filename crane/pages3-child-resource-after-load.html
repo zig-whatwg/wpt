@@ -1,0 +1,64 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>A resource a child document starts after its own load event does not delay its parent's load; a frame it inserts does</title>
+<meta name="timeout" content="long">
+<link rel="help" href="https://html.spec.whatwg.org/multipage/iframe-embed-object.html#potentially-delays-the-load-event">
+<!--
+  HTML 4.8.5: an iframe delays its node document's load event while its content navigable's active
+  document is not ready for post-load tasks, "for anything that delays the load event of" that
+  document, and while the navigable is delaying load events. Read literally, an image a child starts
+  after its own load event delays the parent's load too. No browser does that (lane pages3's probe,
+  2026-12-09: Chrome 157.0.8103.51 and Firefox 161.0.1 headless, Safari 27.2; each parent held 1.5 s
+  by its own image, the child's resource held 5 s):
+  - an img the child appends, an unattached Image, one its load handler starts, one a grandchild
+    starts after ITS load: the parent loads at 1.5-2.2 s in all three;
+  - an iframe the child inserts after its load: Chrome (5.1 s) and Safari (6.3 s) wait for it,
+    Firefox (1.5 s) does not;
+  - an img during the child's parse: all three wait.
+  Blink's Document::ShouldComplete reads each descendant frame's Frame::IsLoading
+  (AllDescendantsAreComplete), which a finished load clears (FrameLoader::DidFinishNavigation ->
+  ProgressTracker::ProgressCompleted) and only a navigation or a document.open() sets again; WebKit's
+  FrameLoader::checkCompleted returns once m_isComplete, and its parent reads
+  preventsParentFromBeingComplete. So a child's own resources hold its parent only while the child's
+  load is under way; its frames - at any depth - hold it always (the Chrome + Safari majority).
+
+  Each case is a parent frame (resources/pages3-parent.html) whose own load is the one measured: its
+  own image is held one second, the child's resource four (WPT's trickle pipe).
+-->
+<script src="/resources/testharness.js"></script>
+<script src="/resources/testharnessreport.js"></script>
+<body>
+<script>
+const cases = {
+  "img-after-load": { waits: false, what: "an img the child appends 50 ms after its load" },
+  "unattached-img-after-load": { waits: false, what: "an Image the child starts 50 ms after its load, never inserted" },
+  "img-in-load-handler": { waits: false, what: "an img the child's load handler appends" },
+  "img-after-load-in-grandchild": { waits: false, what: "an img a grandchild appends after its own load" },
+  "iframe-after-load": { waits: true, what: "an iframe the child inserts 50 ms after its load" },
+  "img-while-loading": { waits: true, what: "an img the child appends while it parses" },
+};
+const tests = {};
+for (const [name, { waits, what }] of Object.entries(cases)) {
+  tests[name] = async_test(`${what} ${waits ? "delays" : "does not delay"} the parent's load event`);
+}
+addEventListener("message", (event) => {
+  const report = event.data;
+  const t = tests[report.case];
+  if (!t) return;
+  t.step(() => {
+    assert_true(report.ownEnded, "the parent's own held image ended before its load");
+    assert_true(report.started, "the child started its resource before the parent's load");
+    if (cases[report.case].waits) {
+      assert_true(report.ended, "the parent's load waited for the child's resource");
+    } else {
+      assert_false(report.ended, "the parent's load did not wait for the child's resource");
+    }
+  });
+  t.done();
+});
+for (const name of Object.keys(cases)) {
+  const frame = document.createElement("iframe");
+  frame.src = `resources/pages3-parent.html?case=${name}`;
+  document.body.appendChild(frame);
+}
+</script>
