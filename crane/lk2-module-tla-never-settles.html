@@ -20,8 +20,13 @@
   window.moduleFinished = true;
 </script>
 <script>
+// A module script runs when parsing ends ("the end" runs the list of scripts
+// that execute when the document has finished parsing), before
+// DOMContentLoaded - not necessarily before a 0 ms timer this script arms,
+// whose task may come first (in Crane it does) - so wait for that event.
+const parsed = new Promise(resolve => document.addEventListener('DOMContentLoaded', resolve));
 promise_test(async () => {
-  await new Promise(resolve => setTimeout(resolve, 0));
+  await parsed;
   assert_true(window.moduleStarted, 'the module ran up to its await');
   assert_equals(window.moduleFinished, undefined, 'and never past it');
 }, 'a module script stays suspended on a top-level await that never settles');

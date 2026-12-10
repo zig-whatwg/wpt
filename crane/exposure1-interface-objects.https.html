@@ -9,11 +9,12 @@
 <script src="resources/exposure1-interface-objects-list.js"></script>
 <body>
 <script>
-// Lane exposure1 (#30). Two kinds of interface have no property on a global:
-// one the IDL declares [LegacyNoInterfaceObject] (every WebGL extension
-// interface, SVGPathSegment; WebIDL 3.4.5), and one no browser exposes in
-// that global (golden rule 2; src/webidl/codegen/interface_object_removals.zig).
-// Each global also keeps a few names the browsers do expose.
+// Lane exposure1 (#30). An interface the IDL declares [LegacyNoInterfaceObject]
+// (every WebGL extension interface, SVGPathSegment; WebIDL 3.4.5) has no
+// property on a global. Interfaces no browser exposes keep theirs: the user's
+// ruling of 2026-12-09 ("restore") emptied the golden-rule-2 table in
+// src/webidl/codegen/interface_object_removals.zig. Each global also keeps a
+// few names the browsers do expose.
 function check(report) {
   assert_array_equals(report.present, [], `${report.kind} has a property for`);
   assert_array_equals(report.missing, [], `${report.kind} lacks`);

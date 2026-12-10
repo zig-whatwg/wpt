@@ -6,12 +6,19 @@
 <body style="height: 10000px; width: 10000px">
 <script>
 // CSSOM View: each has an options form and an (x, y) form, both returning a
-// Promise<undefined>; non-finite values are normalized to 0.
+// Promise<ScrollResult> (the IDL of webref @webref/idl@3.86.0, specs/idl/
+// cssom-view.idl); non-finite values are normalized to 0. Golden rule 2: a
+// newer spec one browser ships - css/cssom-view/window-scroll-promises.html is
+// 18/18 in Chrome 160, 0/18 in Firefox 162 and Safari 27.2 (wpt.fyi aligned
+// stable runs of 2026-12-10) - so the newer spec. An instant scroll completes
+// uninterrupted.
 promise_test(async () => {
   const to = window.scrollTo(0, 0);
   assert_true(to instanceof Promise, "scrollTo(x, y) returns a promise");
-  assert_equals(await to, undefined);
-  await window.scrollBy(0, 10);
+  const result = await to;
+  assert_equals(typeof result, "object", "it resolves with a ScrollResult");
+  assert_false(result.interrupted, "an instant scroll is not interrupted");
+  assert_false((await window.scrollBy(0, 10)).interrupted, "scrollBy(x, y)");
   assert_equals(window.scrollY, 10, "scrollBy(x, y) adds to the position");
   await window.scrollBy({ top: 5 });
   assert_equals(window.scrollY, 15, "scrollBy(options) adds to the position");

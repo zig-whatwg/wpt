@@ -1,0 +1,21 @@
+<!DOCTYPE html>
+<meta charset="utf-8">
+<script>
+// The frame of tt-javascript-url-pre-navigation.html, served with the policy
+// its parent names (?pipe=header(...)). On the parent's message it creates the
+// default policy if asked, then navigates itself to the javascript: URL from a
+// task of its own, so this document is the entry settings object's - the
+// navigation's source document, whose policy container the request carries.
+// Its own script does this because the parent cannot: eval of a string in
+// this realm is itself a Trusted Types sink here (an EvalError when enforced,
+// a second violation when report-only), in every browser that ships them.
+onmessage = event => {
+  const { code, defaultPolicy } = event.data;
+  if (defaultPolicy) {
+    trustedTypes.createPolicy("default", {
+      createScript: (s, type, sink) => s.replace("original", type + " " + sink),
+    });
+  }
+  setTimeout(() => { location.href = "javascript:" + code; }, 0);
+};
+</script>

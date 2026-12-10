@@ -1,10 +1,17 @@
 <!DOCTYPE html>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="upgrade-insecure-requests">
 <title>upgrade-insecure-requests upgrades a page's, a frame's and a worker's http requests to https</title>
 <link rel="help" href="https://w3c.github.io/webappsec-upgrade-insecure-requests/#upgrade-request">
 <script src="/resources/testharness.js"></script>
 <script src="/resources/testharnessreport.js"></script>
+<!--
+  The policy comes after the harness scripts: on this http: page an earlier
+  upgrade-insecure-requests would upgrade /resources/testharness.js itself to
+  https: on the same (plain-HTTP) port, and the harness would never load - in
+  every browser, as in Crane's production runner, which fetches the harness
+  like any other script. A meta policy applies from where it is parsed.
+-->
+<meta http-equiv="Content-Security-Policy" content="upgrade-insecure-requests">
 <body>
 <script>
 // Upgrade Insecure Requests 4.1, run by main fetch step 5: a request from a

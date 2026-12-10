@@ -4,11 +4,13 @@
 <script src=/resources/testharness.js></script>
 <script src=/resources/testharnessreport.js></script>
 <!--
-  This meta comes after the harness: at its include the harness does not see
-  it, and keeps the normal 10 s timer. The runner's explicit_timeout (the file
-  is long to the runner) is what lets the last test run past it.
+  A page that calls setup() itself still gets the runner's report settings
+  (output: false). A meta timeout after the include is seen neither by the
+  harness nor by the report (both read the document's metas when they run),
+  so such a page keeps the normal 10 s harness timer, as under wptrunner
+  (its explicit_timeout is set only when debugging: wptrunner/environment.py).
+  The long-timeout guard is c6-harness-long-timeout.html.
 -->
-<meta name=timeout content=long>
 <div id=log></div>
 <script>
 setup({ explicit_done: true });
@@ -20,11 +22,6 @@ test(() => {
   assert_equals(document.getElementById("log").textContent, "", "#log after the first test");
 }, "the harness's output is off");
 
-async_test(t => {
-  t.step_timeout(() => {
-    t.done();
-    // The completion callback reports the file once the page says it is done.
-    done();
-  }, 10500);
-}, "the runner's explicit timeout outlives the harness's normal timer");
+// The completion callback reports the file once the page says it is done.
+done();
 </script>

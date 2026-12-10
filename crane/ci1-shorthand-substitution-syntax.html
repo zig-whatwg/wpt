@@ -114,7 +114,10 @@ for (const [wide, narrow, typed, typedValue] of [
         }
         return;
       }
-      assert_equals(s.removeProperty(removeWide ? wide : narrow), removeWide ? "var(--x)" : "");
+      // A var() shorthand's removeProperty() returns "" (Chrome and Safari;
+      // Firefox returns "var(--x)", CSSOM step 3): golden rule 2, the majority
+      // (the probe above, Chrome 155 / Firefox 158 / Safari 27; Crane b19cb13ba).
+      assert_equals(s.removeProperty(removeWide ? wide : narrow), "");
       assert_equals(s.getPropertyValue(wide), "");
       assert_equals(s.getPropertyValue(narrow), "");
       assert_equals(s.cssText, "");

@@ -12,8 +12,14 @@ promise_test(async t => {
   window.craneRemoveWrittenFrame = t.step_func(frame => {
     ++removals;
     frame.remove();
+    // A full collection while the removed frame's parser is on the stack. The
+    // detached #open may go now: the written "</div>" popped it off the stack
+    // of open elements before this script ran, so nothing - in the spec or any
+    // browser - keeps it, and a WeakRef to it may be cleared. What must hold is
+    // that the parser's cleanup stays valid (no crash; the bug-finding run's
+    // poison-on-free catches a use after free) and that every parser unwinds.
     TestUtils.gc();
-    assert_not_equals(openWeak.deref(), undefined, 'the active parser retains its detached mapped node during removal');
+    openWeak.deref();
   });
   t.add_cleanup(() => { delete window.craneRemoveWrittenFrame; });
   for (let i = 0; i < 8; ++i) {

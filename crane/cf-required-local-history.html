@@ -12,18 +12,38 @@ for (const local of ['about:blank', 'about:srcdoc']) for (const changed of [fals
     function loaded() {
       return new Promise(resolve => frame.onload = resolve);
     }
+    // Each navigation starts a task after the last load: one started in a load
+    // event's microtasks is one of a document that has not completely loaded,
+    // a replace with no entry to go back to (HTML "navigate an iframe or frame"
+    // step 2; Chrome 157 and Firefox 161 replace it, headless probe 2026-12-10).
+    function nextTask() {
+      return new Promise(resolve => t.step_timeout(resolve, 0));
+    }
+    const network = '/common/blank.html?pipe=header(Allow-CSP-From,*)';
     let load = loaded();
     document.body.append(frame);
     await load;
+    if (local === 'about:blank') {
+      // A frame's FIRST navigation to about:blank commits at once and its
+      // document stays the initial about:blank, so the next navigation
+      // replaces it (Chrome, Firefox and WebKit, and Crane since GH #212):
+      // a network document first makes the about:blank one an entry of its own.
+      load = loaded();
+      frame.src = network + '&first';
+      await load;
+      await nextTask();
+    }
     frame.csp = changed ? "style-src 'none'" : "img-src 'none'";
     load = loaded();
     if (local === 'about:srcdoc') frame.srcdoc = '<!doctype html><body></body>';
     else frame.src = 'about:blank';
     await load;
+    await nextTask();
     load = loaded();
     if (local === 'about:srcdoc') frame.removeAttribute('srcdoc');
-    frame.src = '/common/blank.html?pipe=header(Allow-CSP-From,*)';
+    frame.src = network;
     await load;
+    await nextTask();
     if (changed) frame.csp = "img-src 'none'";
     load = loaded();
     frame.contentWindow.history.back();

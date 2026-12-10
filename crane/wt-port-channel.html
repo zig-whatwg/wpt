@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <meta charset="utf-8">
-<title>MessagePorts on cross-thread channels: delivery order, transfer, close, workers</title>
+<title>MessagePorts on cross-thread channels: delivery order, transfer, workers</title>
 <link rel=help href="https://html.spec.whatwg.org/multipage/web-messaging.html#message-ports">
 <script src="/resources/testharness.js"></script>
 <script src="/resources/testharnessreport.js"></script>
@@ -8,7 +8,10 @@
 // A MessagePort's channel - both ends' queues and their entanglement - can
 // have its two ends on two threads once workers run on threads of their own;
 // each port receives through its own realm's event loop. These cases pin
-// what that must not change.
+// what that must not change. A port fires no `close` event: whatwg/html#13016
+// removed it, and Chrome, Firefox and Safari pass
+// webmessaging/message-channels/historical.any.js, which asserts none (wpt.fyi
+// aligned stable runs of 2026-12-10, 3/3 each).
 
 async_test(t => {
   const { port1, port2 } = new MessageChannel();
@@ -40,13 +43,6 @@ async_test(t => {
 }, "a transferred port arrives entangled with its old peer");
 
 async_test(t => {
-  const { port1, port2 } = new MessageChannel();
-  port2.onclose = t.step_func_done(() => {});
-  port2.start();
-  port1.close();
-}, "closing one port fires close at the other");
-
-async_test(t => {
   const source = `
     onmessage = (e) => {
       const port = e.ports[0];
@@ -64,13 +60,12 @@ async_test(t => {
     if (got.length < 3) return;
     assert_array_equals(got, ["echo 0", "echo 1", "echo 2"]);
     port1.postMessage("close");
-  });
-  // The worker's end closes: the page's port hears it.
-  port1.onclose = t.step_func_done(() => {
+    port1.close();
     worker.terminate();
     URL.revokeObjectURL(url);
+    t.done();
   });
   worker.postMessage("port", [port2]);
   for (let i = 0; i < 3; i++) port1.postMessage(i);
-}, "a port transferred to a worker echoes in order, and its close reaches the page");
+}, "a port transferred to a worker echoes in order");
 </script>

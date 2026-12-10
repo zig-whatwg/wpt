@@ -10,6 +10,10 @@
 // Q206 PART 2 interim ruling: preserve the trimmed shorthand source for CSSOM
 // read-back and cssText; its constituent longhands remain unset. This does not
 // assert substitution, computed values, or pending-substitution cascade.
+// removeProperty() of such a shorthand returns "": CSSOM's step 3 would return
+// getPropertyValue(), as Firefox does, but Chrome and Safari return "" - golden
+// rule 2, the majority (the integrator's probe 1026a, 2026-10-26; Crane's
+// b19cb13ba, src/css/declarations.zig removeProperty).
 const cases = [
   { name: "font", members: ["font-style", "font-variant-caps", "font-weight", "font-width", "font-size", "line-height", "font-family", "font-feature-settings", "font-kerning", "font-language-override", "font-optical-sizing", "font-size-adjust", "font-variant-alternates", "font-variant-east-asian", "font-variant-emoji", "font-variant-ligatures", "font-variant-numeric", "font-variant-position", "font-variation-settings"] },
   { name: "margin", members: ["margin-top", "margin-right", "margin-bottom", "margin-left"] },
@@ -27,7 +31,7 @@ function assertReadback(name, members, fn, priority, setter) {
   assert_equals(el.style.getPropertyPriority(name), priority);
   for (const member of members) assert_equals(el.style.getPropertyValue(member), "", `${member} remains unset`);
   assert_equals(el.style.cssText, `${name}: ${fn}${suffix};`);
-  assert_equals(el.style.removeProperty(name), fn, "removeProperty returns the saved shorthand value");
+  assert_equals(el.style.removeProperty(name), "", "removeProperty of a pending-substitution shorthand returns the empty string");
   assert_equals(el.style.getPropertyValue(name), "");
   assert_equals(el.style.getPropertyPriority(name), "");
   assert_equals(el.style.cssText, "", "removal clears cssText");

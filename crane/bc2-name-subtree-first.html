@@ -18,7 +18,15 @@ test(t => {
   requester.contentDocument.body.appendChild(child);
   assert_equals(requester.contentWindow.eval("window.open('', 'bc2-shared-name')"),
                 child.contentWindow, 'caller subtree precedes the rest of the page');
-  child.name = 'bc2-other-name';
+  // Renamed through its window: the iframe's name attribute names the frame
+  // only when its navigable is created (HTML: "used to name the element's
+  // content navigable if present when that is created"). Golden rule 2: Blink
+  // (html_frame_element_base.cc ParseAttribute keeps frame_name_ for creation)
+  // and WebKit (HTMLFrameElementBase::attributeChanged does not handle name)
+  // leave the frame's name as it was; only Gecko renames it
+  // (nsGenericHTMLFrameElement::AfterSetAttr). Each read at its main branch,
+  // 2026-12-10.
+  child.contentWindow.name = 'bc2-other-name';
   assert_equals(requester.contentWindow.eval("window.open('', 'bc2-shared-name')"),
                 sibling.contentWindow, 'rest of the page is the fallback');
 }, 'duplicate target names prefer the current subtree');

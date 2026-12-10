@@ -40,6 +40,12 @@ promise_test(async t => {
   document.body.appendChild(f);
   t.add_cleanup(() => f.remove());
   await load;
+  // A task after the load: a fragment navigation started in the load event's
+  // microtasks is one of a document that has not completely loaded, a replace
+  // (HTML "Location-object navigate" step 3) with no entry for back() to leave
+  // - Firefox 161 replaces it and fires no popstate at back() (headless probe,
+  // 2026-12-10), as Crane does.
+  await new Promise(r => t.step_timeout(r, 0));
   const w = f.contentWindow;
   const hash = new Promise(r => w.addEventListener("hashchange", r, { once: true }));
   w.location.hash = "a";

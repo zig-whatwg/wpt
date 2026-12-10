@@ -19,7 +19,10 @@ promise_test(async () => {
   form.target = "target";
   const input = document.createElement("input");
   input.name = "q";
-  input.value = "é☃";
+  // U+00E9 and U+2603 as escapes, not as characters: the file is decoded as
+  // windows-1252 (its meta), so their UTF-8 bytes would read as five other
+  // characters - in every browser, as in Crane - and be submitted as those.
+  input.value = "\u00e9\u2603";
   form.appendChild(input);
   document.body.appendChild(form);
   const search = await new Promise(resolve => {

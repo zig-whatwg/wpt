@@ -19,12 +19,25 @@
 function loaded(frame) {
   return new Promise(resolve => frame.addEventListener('load', resolve, {once: true}));
 }
+// Every navigation here starts a task after the last load. One started while a
+// document has not completely loaded - the top during its own load, or a frame
+// in the microtasks of its load event (its "completely loaded" time comes after
+// that event) - is a replace (HTML "Location-object navigate" step 3, "navigate
+// an iframe or frame" step 2), and adds no entry: Chrome 157 and Firefox 161
+// replace a frame navigation started in its load event's microtasks and push
+// one started a task later (headless probe, 2026-12-10), as Crane does.
+const pageLoaded = new Promise(resolve => addEventListener('load', resolve, {once: true}));
+function nextTask() {
+  return new Promise(resolve => step_timeout(resolve, 0));
+}
 function hashchange() {
   return new Promise(resolve => addEventListener('hashchange', resolve, {once: true}));
 }
 
 for (const kind of ['navigated', 'pushState']) {
   promise_test(async t => {
+    await pageLoaded;
+    await nextTask();
     const changed = hashchange();
     location.hash = `#${kind}`;
     await changed;
@@ -35,6 +48,7 @@ for (const kind of ['navigated', 'pushState']) {
     const first = loaded(frame);
     document.body.append(frame);
     await first;
+    await nextTask();
     if (kind === 'navigated') {
       const second = loaded(frame);
       frame.src = '/common/blank.html?second';

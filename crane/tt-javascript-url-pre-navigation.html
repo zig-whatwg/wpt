@@ -19,19 +19,19 @@ function frameWithPolicy(header) {
   return new Promise(resolve => {
     const iframe = document.createElement("iframe");
     iframe.onload = () => resolve(iframe);
-    iframe.src = "/common/blank.html?pipe=header(" + header + ",require-trusted-types-for 'script')";
+    iframe.src = "resources/tt-javascript-url-pre-navigation-frame.html?pipe=header(" + header + ",require-trusted-types-for 'script')";
     document.body.appendChild(iframe);
   });
 }
 
-function navigateFrameItself(iframe, code, setup = "") {
+function navigateFrameItself(iframe, code, defaultPolicy = false) {
   const win = iframe.contentWindow;
   const violations = [];
   win.document.addEventListener("securitypolicyviolation", e => violations.push(e));
-  // Run from a task of the frame's own, so the frame's document is the
-  // entry settings object's - the navigation's source document, whose
-  // policy container the request carries.
-  win.eval(setup + "setTimeout(() => { location.href = 'javascript:" + code + "'; }, 0);");
+  // The frame's own script navigates it, from a task of the frame's own (see
+  // resources/tt-javascript-url-pre-navigation-frame.html): the frame's
+  // document is the entry settings object's, the navigation's source document.
+  win.postMessage({ code, defaultPolicy }, "*");
   return new Promise(resolve => step_timeout(() => resolve(violations), 300));
 }
 
@@ -60,9 +60,7 @@ promise_test(async () => {
 promise_test(async () => {
   const iframe = await frameWithPolicy("Content-Security-Policy");
   window.ttJsUrlRewritten = "not run";
-  const violations = await navigateFrameItself(iframe, "parent.ttJsUrlRewritten = \"original\"",
-    "trustedTypes.createPolicy('default', { createScript: (s, type, sink) => " +
-    "s.replace('original', type + ' ' + sink) });");
+  const violations = await navigateFrameItself(iframe, "parent.ttJsUrlRewritten = \"original\"", true);
   assert_equals(window.ttJsUrlRewritten, "TrustedScript Location href", "the default policy's value runs");
   assert_equals(violations.length, 0);
   iframe.remove();
