@@ -6,6 +6,21 @@
 <script src="/common/utils.js"></script>
 <script>
 const endpoint = '/beacon/resources/content-type-and-body.py';
+// A frame of its own for a subtest that measures the in-flight keepalive
+// budget. The budget is its document's fetch group's (Fetch 2.4, HTTP-network-
+// or-cache fetch step 8.10), and a beacon an earlier subtest sent stays in
+// flight until its response has come back - after the server stashed its
+// body, which is all `received` waits for (GH #149: the 64 KiB beacon still
+// held the whole budget when the next subtest asked for it).
+async function freshFrame(t) {
+  const frame = document.createElement('iframe');
+  const loaded = new Promise(resolve => frame.onload = resolve);
+  frame.src = '/common/blank.html';
+  (document.body || document.documentElement).appendChild(frame);
+  await loaded;
+  t.add_cleanup(() => frame.remove());
+  return frame.contentWindow;
+}
 async function received(id) {
   for (let attempt = 0; attempt < 100; ++attempt) {
     const response = await fetch(endpoint + '?cmd=get&id=' + id);
@@ -50,20 +65,22 @@ promise_test(async () => {
   TestUtils.gc();
   assert_equals(await received(id), 'application/x-www-form-urlencoded;charset=UTF-8: message=a+b');
 }, 'sendBeacon serializes URLSearchParams at the call');
-promise_test(async () => {
+promise_test(async t => {
+  const w = await freshFrame(t);
   const id = token();
-  assert_true(navigator.sendBeacon(endpoint + '?cmd=put&id=' + id, 'a'.repeat(65536)));
-  assert_false(navigator.sendBeacon(endpoint + '?cmd=put&id=' + token(), 'b'));
+  assert_true(w.navigator.sendBeacon(endpoint + '?cmd=put&id=' + id, 'a'.repeat(65536)));
+  assert_false(w.navigator.sendBeacon(endpoint + '?cmd=put&id=' + token(), 'b'));
   const text = await received(id);
   assert_equals(text, 'text/plain;charset=UTF-8: ' + 'a'.repeat(65536));
 }, 'sendBeacon accepts exactly 64 KiB and rejects another byte in the same task');
-promise_test(async () => {
+promise_test(async t => {
+  const w = await freshFrame(t);
   const id = token();
-  const fetching = fetch('/fetch/api/resources/trickle.py?count=1&ms=500', {
+  const fetching = w.fetch('/fetch/api/resources/trickle.py?count=1&ms=500', {
     keepalive: true, method: 'POST', body: 'f'.repeat(49152)
   }).then(response => response.text());
-  assert_true(navigator.sendBeacon(endpoint + '?cmd=put&id=' + id, 'b'.repeat(16384)));
-  assert_false(navigator.sendBeacon(endpoint + '?cmd=put&id=' + token(), 'x'));
+  assert_true(w.navigator.sendBeacon(endpoint + '?cmd=put&id=' + id, 'b'.repeat(16384)));
+  assert_false(w.navigator.sendBeacon(endpoint + '?cmd=put&id=' + token(), 'x'));
   const text = await received(id);
   assert_equals(text, 'text/plain;charset=UTF-8: ' + 'b'.repeat(16384));
   await fetching;

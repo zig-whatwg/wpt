@@ -46,7 +46,16 @@ async function setUp(t, rule) {
   const registration = await service_worker_unregister_and_register(t, WORKER + '?rule=' + rule, SCOPE);
   t.add_cleanup(() => registration.unregister());
   await wait_for_state(t, registration.installing, 'activated');
-  assert_array_equals(await caches.keys(), [EARLIER, OWN], 'the earlier cache comes first in the map');
+  // The earlier cache comes before the worker's own in the map. Other
+  // caches of the origin may come first - a cache another test left, as in
+  // a browser profile that kept one: Cache Storage outlives a test, and the
+  // "cache" source looks past them too (GH #148: after
+  // resource-timing-cross-origin-server-timing.https.html in the same
+  // browser, whose worker keeps "test-cache", the map was ["test-cache",
+  // EARLIER, OWN]).
+  const keys = await caches.keys();
+  assert_true(keys.includes(EARLIER) && keys.includes(OWN), 'both caches are in the map');
+  assert_less_than(keys.indexOf(EARLIER), keys.indexOf(OWN), 'the earlier cache comes before the worker\'s own in the map');
 }
 
 promise_test(async (t) => {
