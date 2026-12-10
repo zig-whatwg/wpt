@@ -53,6 +53,10 @@ for (const tag of ['input', 'textarea']) {
     const host = document.createElement('div');
     const shadow = host.attachShadow({mode: 'open'});
     const control = document.createElement(tag);
+    // An id: testdriver-extra.js sends the control as its selector array, and
+    // an id-less child of a shadow root is ":scope", which no shadow root's
+    // Find Elements matches in any browser under wptrunner.
+    control.id = 'sl2-' + tag;
     shadow.append(control);
     document.body.append(host);
     t.add_cleanup(() => host.remove());

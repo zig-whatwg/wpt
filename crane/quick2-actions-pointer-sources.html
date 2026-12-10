@@ -3,7 +3,7 @@
 <title>Crane: WebDriver pointer input sources - parameters, origin, pen and touch</title>
 <!-- Lane quick2: the WPT runner's test_driver as a WebDriver remote end
      (Perform Actions, WebDriver 15.5). A pointer source with no parameters is
-     a mouse; a pointerMove with no origin moves relative to the viewport; pen
+     a mouse; pen
      and touch sources are pointers of their own, each with its own
      pointerId; an unknown pointerType, and a source that changes its
      pointerType, are invalid arguments. -->
@@ -22,9 +22,11 @@ promise_test(async () => {
   assert_array_equals(seen, ['mouse']);
 }, 'A pointer source with no parameters is a mouse');
 
-promise_test(async () => {
-  await test_driver.action_sequence([{type: 'pointer', id: 'no-origin', actions: [{type: 'pointerMove', x: 0, y: 0}]}]);
-}, 'A pointerMove with no origin is relative to the viewport');
+// A pointerMove with no origin (WebDriver: relative to the viewport) cannot be
+// sent through test_driver: testdriver-extra.js's action_sequence turns every
+// origin that is not a string into a selector array, and an absent one throws
+// in every browser under wptrunner. tests/webdriver/wd4_input_test.zig drives
+// the remote end with one.
 
 promise_test(async () => {
   const seen = [];
@@ -74,10 +76,13 @@ promise_test(async () => {
 }, 'An unknown pointerType is an invalid argument');
 
 promise_test(async () => {
-  await test_driver.action_sequence([{type: 'pointer', id: 'switch', parameters: {pointerType: 'touch'}, actions: [{type: 'pause'}]}]);
+  // In one sequence: wptrunner releases the actions before every sequence after
+  // a test's first (ActionSequenceAction), which removes the input sources.
   let error = null;
   try {
-    await test_driver.action_sequence([{type: 'pointer', id: 'switch', parameters: {pointerType: 'pen'}, actions: [{type: 'pause'}]}]);
+    await test_driver.action_sequence([
+      {type: 'pointer', id: 'switch', parameters: {pointerType: 'touch'}, actions: [{type: 'pause'}]},
+      {type: 'pointer', id: 'switch', parameters: {pointerType: 'pen'}, actions: [{type: 'pause'}]}]);
   } catch (e) { error = String(e); }
   assert_true(error !== null && error.includes('invalid argument'), String(error));
 }, 'A source keeps its pointerType');

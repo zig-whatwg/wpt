@@ -1,28 +1,33 @@
 <!doctype html>
 <meta charset="utf-8">
-<title>Computed name commands retain their pending argument</title>
+<title>A detached element's computed name and role, as test_driver sends the element</title>
 <script src="/resources/testharness.js"></script>
 <script src="/resources/testharnessreport.js"></script>
 <script src="/resources/testdriver.js"></script>
 <script src="/resources/testdriver-vendor.js"></script>
 <body>
 <script>
-// Harness compatibility choice: aria-element-reflection-labelledby.html
-// exercises a detached target. C/F/S pass via WPT's :scope transport artifact;
-// Crane instead computes this actual node (Q14), despite WebDriver's stale rule.
+// testdriver-extra.js sends an element as its selector array, taken when the
+// test calls test_driver: an id-less element outside the document is ":scope",
+// which WebDriver's Find Elements finds in the document - its root element - in
+// every browser under wptrunner. html/dom/aria-element-reflection-labelledby.html
+// passes in Chrome, Firefox and Safari only through that (docs/lessons/
+// testing-wpt-testdriver-selectors-can-test-the-wrong-node.md). Crane's runner
+// sends it the same way (GH #283), so a detached element's answers are the
+// root's, whatever is collected meanwhile.
 promise_test(async () => {
   const result = (() => {
     const element = document.createElement('div');
     element.setAttribute('aria-label', 'Queued label');
-    return test_driver_internal.get_computed_label(element);
+    return test_driver.get_computed_label(element);
   })();
   TestUtils.gc();
   TestUtils.gc();
-  assert_equals(await result, 'Queued label');
-}, 'A pending computed-label command keeps its detached element alive until execution');
+  assert_equals(await result, await test_driver.get_computed_label(document.documentElement));
+}, "A detached element's computed label is the root element's");
 promise_test(async () => {
-  const result = (() => test_driver_internal.get_computed_role(document.createElement('button')))();
+  const result = (() => test_driver.get_computed_role(document.createElement('button')))();
   TestUtils.gc();
-  assert_equals(await result, 'button');
-}, 'A pending computed-role command computes its own detached element');
+  assert_equals(await result, await test_driver.get_computed_role(document.documentElement));
+}, "A detached element's computed role is the root element's");
 </script>

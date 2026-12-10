@@ -34,7 +34,9 @@ function record(target) {
 async function assert_command_rejects(promise, code, description) {
   let reason = null;
   await promise.then(() => assert_unreached(`${description}: resolved`), e => reason = String(e));
-  assert_true(reason.startsWith(code), `${description}: rejected with "${reason}", not ${code}`);
+  // wptrunner's words: "error: Action <name> failed: <code> (<HTTP status>): <message>"
+  // (testdriver-extra.js on_failure; executors/base.py CallbackHandler.process_action).
+  assert_true(reason.includes(`: ${code} (`), `${description}: rejected with "${reason}", not ${code}`);
 }
 
 promise_test(async t => {
@@ -166,9 +168,16 @@ promise_test(async t => {
 }, "The command is asynchronous and settles after its events");
 
 promise_test(async t => {
+  // testdriver-extra.js sends the element as its selector array: an id-less
+  // element outside the document is ":scope", which WebDriver's Find Elements
+  // finds in the document - its root element - in every browser under
+  // wptrunner. The click lands there.
   const detached = document.createElement("button");
-  await assert_command_rejects(test_driver.click(detached), "stale element reference", "a detached element");
-}, "A click on an element that is not connected is rejected");
+  let clicked = null;
+  document.addEventListener("click", e => clicked = e.target, {once: true});
+  await test_driver.click(detached);
+  assert_equals(clicked, document.documentElement, "the click went to the root element");
+}, "A click on an element that is not connected is sent as its selector, which finds the root element");
 
 promise_test(async t => {
   await test_driver.bless("the bless helper");
