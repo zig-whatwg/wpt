@@ -4,6 +4,23 @@
 <script src="/resources/testharnessreport.js"></script>
 <body>
 <script>
+// URL Standard: only the URL parser sets a URL's blob URL entry (4.4 step 4),
+// and a blob URL's origin is its entry's environment's origin when it has one
+// ("origin", blob step 1). A hyperlink's url comes from encoding-parsing, the
+// URL parser, so it keeps the creator's origin - after the URL is revoked
+// too. new URL() is the API URL parser and Origin.from(string) is "basic URL
+// parsing" (HTML, the Origin interface): no entry, so "blob:null/<uuid>"
+// gives a new opaque origin (url.md "origin", blob steps 2-5).
+//
+// Chrome 157 and Safari 27 instead look a live blob URL up in their stores
+// when the origin is extracted, for strings, URL objects and links alike, and
+// give a new opaque origin to all three after the revoke (probed 2026-12-10;
+// Blink's BlobURLNullOriginMap). Firefox ships no Origin interface. Crane
+// keeps the spec (golden rule 2's 2026-12-02 bullet): the entry model was
+// whatwg/url#371 (2019), written to replace the store lookup that
+// whatwg/url#127 described; Mozilla bug 1282504, to go back to the store, was
+// closed INVALID; whatwg/html#11846 and whatwg/url#892 (2025-26) chose basic
+// parsing for Origin.from; no engine bug or position rejects it.
 const frame = document.createElement('iframe');
 frame.sandbox = 'allow-scripts';
 const response = new Promise(resolve => {
@@ -23,14 +40,18 @@ promise_test(async t => {
       const fromString = Origin.from(blobURL);
       const fromURL = Origin.from(url);
       const fromLink = Origin.from(link);
+      let revokedLink = document.createElement('a');
+      revokedLink.href = blobURL;
       URL.revokeObjectURL(blobURL);
-      url = link = null;
+      const fromRevokedLink = Origin.from(revokedLink);
+      url = link = revokedLink = null;
       const collected = !!globalThis.TestUtils;
       if (collected) TestUtils.gc();
       parent.postMessage({opaque: creator.opaque, collected,
         string: creator.isSameOrigin(fromString),
         url: creator.isSameOrigin(fromURL),
-        link: creator.isSameOrigin(fromLink)}, '*');
+        link: creator.isSameOrigin(fromLink),
+        revokedLink: creator.isSameOrigin(fromRevokedLink)}, '*');
     } catch (e) { parent.postMessage({error: e.message}, '*'); }
   <\/script>`;
   document.body.append(frame);
@@ -38,18 +59,13 @@ promise_test(async t => {
   assert_equals(result.error, undefined);
   if (globalThis.TestUtils) assert_true(result.collected, 'Crane must execute the GC branch');
   assert_true(result.opaque);
-  assert_true(result.url, 'URL extraction retains the blob creator origin');
+  assert_false(result.url, 'URL object extraction makes a new opaque origin (API URL parser: basic, no blob URL entry)');
   assert_true(result.link, 'Hyperlink extraction retains the blob creator origin');
 }, 'Opaque blob creator identity survives extraction, revocation and GC');
-// Origin.from(string) uses the BASIC URL parser, which sets no blob URL entry,
-// so a blob:null/... string's origin is a new opaque origin (URL Standard,
-// url.md 2712-2724, 3946-3964): not the creator's. Codex row 45 D4 inferred
-// from Blink and WebKit source that browsers may keep the creator's origin
-// here; that is unconfirmed in a running browser, so this subtest pins the
-// spec text until someone checks (row 45 review S2).
 promise_test(async () => {
   const result = await response;
   assert_equals(result.error, undefined);
   assert_false(result.string, 'String extraction makes a new opaque origin (basic URL parser, no blob URL entry)');
+  assert_true(result.revokedLink, 'A hyperlink whose url was set before the revoke keeps its blob URL entry\'s origin');
 }, 'A blob URL string extracts a new opaque origin, not the creator\'s');
 </script>

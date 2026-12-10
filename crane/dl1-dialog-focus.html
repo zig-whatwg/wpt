@@ -48,19 +48,40 @@ test(t => {
   dialog.remove(); outside.focus();
   assert_equals(document.activeElement, outside, 'removing the dialog unblocks');
 }, 'Direct open removal preserves document blocking until dialog removal');
+test(t => {
+  const {root, dialog} = fixture(t);
+  root.querySelector('#ancestor').inert = false;
+  const previous = root.querySelector('#outside');
+  previous.focus(); dialog.show();
+  assert_equals(document.activeElement, root.querySelector('#inside'), 'show() moved focus into the dialog');
+  previous.remove();
+  root.appendChild(previous);
+  dialog.close();
+  assert_equals(document.activeElement, previous);
+}, 'Closing restores focus to the saved element after script removes and reinserts it');
+// The dialog's previously focused element is a WEAK reference in all three engines:
+// Blink `WeakMember<Element> previously_focused_element_` (html_dialog_element.h),
+// WebKit `WeakPtr<Element, WeakPtrImplWithEventTargetData> m_previouslyFocusedElement`
+// (HTMLDialogElement.h), Gecko `nsWeakPtr mPreviouslyFocusedElement` (HTMLDialogElement.h).
+// Probed 2026-12-10: once a collection freed a removed element nothing held (the control),
+// Chrome 157 and Safari 27 had freed the dialog's saved element too (Firefox 161 collected
+// neither within a minute). This subtest replaced one that expected the dialog to keep it.
 promise_test(async t => {
   const {root, dialog} = fixture(t);
   root.querySelector('#ancestor').inert = false;
   let previous = root.querySelector('#outside');
+  let control = root.appendChild(document.createElement('button'));
   previous.focus(); dialog.show();
-  const weak = new WeakRef(previous);
-  previous.remove(); previous = null;
+  assert_equals(document.activeElement, root.querySelector('#inside'), 'show() moved focus into the dialog');
+  const weak = new WeakRef(previous), weakControl = new WeakRef(control);
+  previous.remove(); control.remove(); previous = control = null;
+  // WeakRef creation keeps its target for the current job: collect from a later task.
   await new Promise(resolve => t.step_timeout(resolve, 0));
-  TestUtils.gc();
-  const restored = weak.deref();
-  assert_not_equals(restored, undefined, 'the saved focus is held through collection');
-  root.appendChild(restored);
+  await TestUtils.gc();
+  await new Promise(resolve => t.step_timeout(resolve, 0));
+  assert_equals(weakControl.deref(), undefined, 'the collection freed a removed element nothing holds');
+  assert_equals(weak.deref(), undefined, 'the dialog does not keep its previously focused element alive');
   dialog.close();
-  assert_equals(document.activeElement, restored);
-}, 'The saved previous-focus element survives after script drops every strong reference');
+  assert_false(dialog.open);
+}, 'A dialog holds its previously focused element weakly, as Chrome, Firefox and Safari do');
 </script>
