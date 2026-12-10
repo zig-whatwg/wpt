@@ -1,0 +1,49 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>HTMLVideoElement.getVideoPlaybackQuality() answers a VideoPlaybackQuality</title>
+<link rel="help" href="https://w3c.github.io/media-playback-quality/#dom-htmlvideoelement-getvideoplaybackquality">
+<script src="/resources/testharness.js"></script>
+<script src="/resources/testharnessreport.js"></script>
+<script>
+// All three browsers ship getVideoPlaybackQuality() and pages call it without
+// feature detection. corruptedVideoFrames is deprecated but Chrome and Safari
+// expose it (Firefox does not).
+test(() => {
+  assert_true('getVideoPlaybackQuality' in HTMLVideoElement.prototype);
+  assert_equals(typeof HTMLVideoElement.prototype.getVideoPlaybackQuality, 'function');
+  for (const name of ['creationTime', 'totalVideoFrames', 'droppedVideoFrames', 'corruptedVideoFrames'])
+    assert_true(name in VideoPlaybackQuality.prototype, name);
+}, 'getVideoPlaybackQuality and the VideoPlaybackQuality attributes are exposed');
+
+test(() => {
+  const video = document.createElement('video');
+  const before = performance.now();
+  const quality = video.getVideoPlaybackQuality();
+  const after = performance.now();
+  assert_true(quality instanceof VideoPlaybackQuality);
+  assert_equals(typeof quality.creationTime, 'number');
+  assert_greater_than_equal(quality.creationTime, before, 'creationTime is the current high resolution time');
+  assert_less_than_equal(quality.creationTime, after, 'creationTime is the current high resolution time');
+  assert_equals(quality.totalVideoFrames, 0, 'no frame was displayed or dropped');
+  assert_equals(quality.droppedVideoFrames, 0, 'no frame was dropped');
+  assert_equals(quality.corruptedVideoFrames, 0, 'no frame was corrupted');
+}, 'A video with no frame decoded answers zero counts and the current time');
+
+test(() => {
+  const video = document.createElement('video');
+  const a = video.getVideoPlaybackQuality();
+  const b = video.getVideoPlaybackQuality();
+  assert_not_equals(a, b, 'a new VideoPlaybackQuality per call');
+  assert_greater_than_equal(b.creationTime, a.creationTime);
+}, 'Each call answers a new object');
+
+test(() => {
+  const quality = document.createElement('video').getVideoPlaybackQuality();
+  const before = quality.creationTime;
+  assert_equals(quality.creationTime, before, 'the attribute is the time the object was created');
+}, 'creationTime does not change');
+
+test(() => {
+  assert_throws_js(TypeError, () => new VideoPlaybackQuality());
+}, 'VideoPlaybackQuality has no constructor');
+</script>

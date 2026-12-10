@@ -1,0 +1,62 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Range.getClientRects() and Range.getBoundingClientRect() exist and answer for connected and detached ranges</title>
+<link rel="help" href="https://drafts.csswg.org/cssom-view/#extensions-to-the-range-interface">
+<script src="/resources/testharness.js"></script>
+<script src="/resources/testharnessreport.js"></script>
+<div id="target">Some <b>bold</b> text</div>
+<script>
+// Every browser ships both methods, and pages call them without feature
+// detection: a missing method is a TypeError where a browser with no box for
+// the range would answer an empty list and a zero rect.
+test(() => {
+  assert_true('getClientRects' in Range.prototype, 'getClientRects');
+  assert_true('getBoundingClientRect' in Range.prototype, 'getBoundingClientRect');
+  assert_equals(typeof Range.prototype.getClientRects, 'function');
+  assert_equals(typeof Range.prototype.getBoundingClientRect, 'function');
+}, 'Range.prototype has getClientRects and getBoundingClientRect');
+
+test(() => {
+  const target = document.getElementById('target');
+  const range = document.createRange();
+  range.setStart(target.firstChild, 2);
+  range.setEnd(target.lastChild, 3);
+  const list = range.getClientRects();
+  assert_true(list instanceof DOMRectList, 'getClientRects() returns a DOMRectList');
+  assert_equals(typeof list.length, 'number');
+  for (let i = 0; i < list.length; i++) assert_true(list[i] instanceof DOMRect, `item ${i} is a DOMRect`);
+  const rect = range.getBoundingClientRect();
+  assert_true(rect instanceof DOMRect, 'getBoundingClientRect() returns a DOMRect');
+}, 'A range over element and text content in a connected document answers a DOMRectList and a DOMRect');
+
+test(() => {
+  const div = document.createElement('div');
+  div.innerHTML = 'detached <i>content</i> here';
+  const range = document.createRange();
+  range.selectNodeContents(div);
+  const list = range.getClientRects();
+  assert_true(list instanceof DOMRectList);
+  assert_equals(list.length, 0, 'a range that is not in the document has no client rects');
+  const rect = range.getBoundingClientRect();
+  assert_true(rect instanceof DOMRect);
+  assert_array_equals([rect.x, rect.y, rect.width, rect.height], [0, 0, 0, 0], 'the empty list gives a zero rect');
+}, 'A range in a detached tree answers an empty list and a zero rect');
+
+test(() => {
+  const range = document.createRange();
+  range.selectNodeContents(document.getElementById('target'));
+  const a = range.getBoundingClientRect();
+  const b = range.getBoundingClientRect();
+  assert_not_equals(a, b, '[NewObject]: a new DOMRect per call');
+  assert_not_equals(range.getClientRects(), range.getClientRects(), 'a new DOMRectList per call');
+}, 'Each call answers a new object');
+
+test(() => {
+  const range = document.createRange();
+  const text = document.getElementById('target').firstChild;
+  range.setStart(text, 1);
+  range.collapse(true);
+  assert_true(range.getClientRects() instanceof DOMRectList);
+  assert_true(range.getBoundingClientRect() instanceof DOMRect);
+}, 'A collapsed range in a Text node answers a list and a rect');
+</script>
