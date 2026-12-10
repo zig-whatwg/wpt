@@ -1,0 +1,68 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Cross-origin frames commit their documents side by side while their container's event loop is busy, not one after another</title>
+<meta name="timeout" content="long">
+<link rel="help" href="https://html.spec.whatwg.org/multipage/browsing-the-web.html#finalize-a-cross-document-navigation">
+<!--
+  A script-heavy page keeps its event loop busy with one task after another while the cross-origin ad and
+  sync frames it inserts load (GitHub #218: nytimes.com, 40+ such frames). Each frame's navigation commits
+  its document independently of the other frames' in Chrome, Firefox and Safari: in lane frame1's probe
+  (2026-12-10; Chrome, Firefox and Safari on macOS; 12 and 24 cross-origin frames, the container busy in
+  50 and 100 ms tasks) every frame's load event came within the same one or two busy tasks. Crane ran
+  each frame's "finalize a cross-document navigation" on its traversable's session history traversal
+  queue one frame at a time, each waiting for event-loop tasks behind the page's, so the frames committed
+  one after another, a few busy tasks apart, and the page's load waited for the last.
+
+  The frames come from four cross-origin hosts, three each, so that no host's connection limit spaces
+  out their responses.
+-->
+<script src="/resources/testharness.js"></script>
+<script src="/resources/testharnessreport.js"></script>
+<body>
+<script>
+const hosts = ["{{hosts[alt][]}}", "{{hosts[alt][www]}}", "{{hosts[alt][www1]}}", "{{hosts[alt][www2]}}"];
+const PER_HOST = 3;
+const BUSY_MS = 50;
+
+promise_test(async (t) => {
+  // The container's event loop is busy: one BUSY_MS task after another, each counted.
+  let ticks = 0;
+  let running = true;
+  const channel = new MessageChannel();
+  channel.port1.onmessage = () => {
+    const end = performance.now() + BUSY_MS;
+    while (performance.now() < end) {}
+    ticks++;
+    if (running) channel.port2.postMessage(0);
+  };
+  t.add_cleanup(() => {
+    running = false;
+    channel.port1.close();
+  });
+
+  const loaded = [];
+  const frames = [];
+  for (const host of hosts) {
+    for (let i = 0; i < PER_HOST; i++) {
+      const frame = document.createElement("iframe");
+      frame.src = `http://${host}:{{ports[http][0]}}/crane/resources/frame1-child.html?${frames.length}`;
+      frames.push(new Promise((resolve) => {
+        frame.onload = () => {
+          loaded.push(ticks);
+          resolve();
+        };
+      }));
+      document.body.appendChild(frame);
+    }
+  }
+  channel.port2.postMessage(0);
+  await Promise.all(frames);
+  running = false;
+
+  const first = Math.min(...loaded);
+  const last = Math.max(...loaded);
+  assert_less_than_equal(last - first, 3,
+    `the ${loaded.length} frames' load events came within a few busy tasks of each other ` +
+    `(busy task count at each load, in order: ${loaded.join(", ")})`);
+}, "cross-origin frames inserted together load within a few of their container's busy tasks of each other");
+</script>
