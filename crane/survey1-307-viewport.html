@@ -1,0 +1,81 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>window.visualViewport, HTMLImageElement x/y and CaretPosition's attributes</title>
+<link rel="help" href="https://drafts.csswg.org/cssom-view/#dom-window-visualviewport">
+<link rel="help" href="https://drafts.csswg.org/cssom-view/#the-visualviewport-interface">
+<script src="/resources/testharness.js"></script>
+<script src="/resources/testharnessreport.js"></script>
+<script>
+test(() => {
+  const viewport = window.visualViewport;
+  assert_true(viewport instanceof VisualViewport, 'a VisualViewport');
+  assert_true(viewport instanceof EventTarget);
+  assert_equals(window.visualViewport, viewport, '[SameObject]');
+}, 'window.visualViewport is the document\'s VisualViewport');
+
+test(() => {
+  const v = window.visualViewport;
+  assert_equals(v.width, window.innerWidth, 'width: the layout viewport\'s, no scrollbar rendered');
+  assert_equals(v.height, window.innerHeight, 'height');
+  assert_equals(v.scale, 1, 'scale');
+  assert_equals(v.offsetLeft, 0, 'offsetLeft');
+  assert_equals(v.offsetTop, 0, 'offsetTop');
+  assert_equals(v.pageLeft, window.scrollX, 'pageLeft');
+  assert_equals(v.pageTop, window.scrollY, 'pageTop');
+}, 'An unzoomed visual viewport is the layout viewport');
+
+test(() => {
+  const v = window.visualViewport;
+  assert_equals(v.onresize, null);
+  const handler = () => {};
+  v.onresize = handler;
+  assert_equals(v.onresize, handler);
+  v.onresize = null;
+  assert_equals(v.onscroll, null);
+  assert_equals(v.onscrollend, null);
+}, 'VisualViewport\'s event handler attributes');
+
+async_test(t => {
+  const frame = document.createElement('iframe');
+  frame.onload = t.step_func_done(() => {
+    const inner = frame.contentWindow;
+    const viewport = inner.visualViewport;
+    assert_true(viewport instanceof inner.VisualViewport);
+    frame.remove();
+    // All three browsers keep answering the same object (the spec text says
+    // null); its sizes and offsets read 0, its scale 1 (Firefox and Safari;
+    // Chrome 0).
+    assert_equals(inner.visualViewport, viewport, 'the same VisualViewport once the document is not fully active');
+    assert_equals(viewport.width, 0, 'width');
+    assert_equals(viewport.height, 0, 'height');
+    assert_equals(viewport.offsetLeft, 0, 'offsetLeft');
+    assert_equals(viewport.pageLeft, 0, 'pageLeft');
+    assert_equals(viewport.scale, 1, 'scale');
+  });
+  addEventListener('load', t.step_func(() => document.body.append(frame)));
+}, 'A removed frame\'s window keeps its visualViewport, whose sizes read 0');
+
+async_test(t => {
+  const frame = document.createElement('iframe');
+  frame.onload = t.step_func_done(() => {
+    const inner = frame.contentWindow;
+    frame.remove();
+    const viewport = inner.visualViewport;
+    assert_true(viewport instanceof inner.VisualViewport, 'a VisualViewport, never read before the removal');
+    assert_equals(viewport.width, 0, 'width');
+  });
+  addEventListener('load', t.step_func(() => document.body.append(frame)));
+}, 'A removed frame\'s window that never read visualViewport still has one');
+
+test(() => {
+  const img = new Image();
+  assert_equals(typeof img.x, 'number');
+  assert_equals(img.x, 0, 'no box: x is 0');
+  assert_equals(img.y, 0, 'no box: y is 0');
+}, 'An img with no box has x and y 0');
+
+test(() => {
+  assert_true('offsetNode' in CaretPosition.prototype, 'offsetNode');
+  assert_true('offset' in CaretPosition.prototype, 'offset');
+}, 'CaretPosition exposes offsetNode and offset');
+</script>

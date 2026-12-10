@@ -1,0 +1,87 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Members every browser ships: document.captureEvents, MouseEvent.getModifierState, DataTransferItem.getAsString</title>
+<link rel="help" href="https://html.spec.whatwg.org/multipage/obsolete.html#dom-document-captureevents">
+<link rel="help" href="https://w3c.github.io/pointerevents/#dom-mouseevent-getmodifierstate">
+<link rel="help" href="https://html.spec.whatwg.org/multipage/dnd.html#dom-datatransferitem-getasstring">
+<script src="/resources/testharness.js"></script>
+<script src="/resources/testharnessreport.js"></script>
+<script>
+test(() => {
+  assert_equals(typeof document.captureEvents, 'function');
+  assert_equals(document.captureEvents(), undefined);
+  assert_equals(document.releaseEvents(), undefined);
+}, 'document.captureEvents() does nothing');
+
+// The per-key majority of Chrome, Firefox and Safari (no newer spec; the
+// browsers split from UI Events' EventModifierInit key by key): AltGraph,
+// CapsLock, Fn, NumLock, ScrollLock and Symbol come from the init; FnLock,
+// SymbolLock, Hyper and Super read false; "Accel" is Meta on a Mac and
+// Control elsewhere (Chrome and Firefox).
+const everyModifier = { ctrlKey: true, metaKey: true, modifierAltGraph: true, modifierCapsLock: true, modifierFn: true, modifierFnLock: true, modifierHyper: true, modifierNumLock: true, modifierScrollLock: true, modifierSuper: true, modifierSymbol: true, modifierSymbolLock: true };
+for (const [name, make] of [['MouseEvent', init => new MouseEvent('click', init)], ['KeyboardEvent', init => new KeyboardEvent('keydown', init)]]) {
+  test(() => {
+    assert_equals(typeof make({}).getModifierState, 'function');
+    const plain = make({});
+    for (const key of ['Control', 'Shift', 'Alt', 'Meta', 'AltGraph', 'CapsLock', 'NumLock', 'Accel'])
+      assert_false(plain.getModifierState(key), key);
+    const held = make(everyModifier);
+    for (const key of ['Control', 'Meta', 'AltGraph', 'CapsLock', 'Fn', 'NumLock', 'ScrollLock', 'Symbol'])
+      assert_true(held.getModifierState(key), key);
+    for (const key of ['Shift', 'Alt', 'FnLock', 'SymbolLock', 'Hyper', 'Super', 'OS', 'control'])
+      assert_false(held.getModifierState(key), key);
+  }, `${name}.getModifierState() reads the event's modifier state, key by key as the browsers do`);
+
+  test(() => {
+    const mac = navigator.platform.includes('Mac');
+    assert_equals(make({ metaKey: true }).getModifierState('Accel'), mac, 'Meta');
+    assert_equals(make({ ctrlKey: true }).getModifierState('Accel'), !mac, 'Control');
+  }, `${name}.getModifierState('Accel') is the platform's command key`);
+}
+
+test(() => {
+  const pointer = new PointerEvent('pointerdown', { shiftKey: true, modifierNumLock: true, modifierCapsLock: true, modifierSymbolLock: true });
+  assert_true(pointer.getModifierState('Shift'), 'PointerEvent Shift');
+  assert_true(pointer.getModifierState('NumLock'), 'PointerEvent NumLock');
+  assert_true(pointer.getModifierState('CapsLock'), 'PointerEvent CapsLock');
+  assert_false(pointer.getModifierState('SymbolLock'), 'PointerEvent SymbolLock (the majority reads it false)');
+  assert_false(pointer.getModifierState('Alt'), 'PointerEvent Alt');
+  const wheel = new WheelEvent('wheel', { altKey: true, modifierFn: true, modifierScrollLock: true });
+  assert_true(wheel.getModifierState('Alt'), 'WheelEvent Alt');
+  assert_true(wheel.getModifierState('Fn'), 'WheelEvent Fn');
+  assert_true(wheel.getModifierState('ScrollLock'), 'WheelEvent ScrollLock');
+  assert_false(wheel.getModifierState('Control'), 'WheelEvent Control');
+  const drag = new DragEvent('dragstart', { metaKey: true, modifierAltGraph: true });
+  assert_true(drag.getModifierState('Meta'), 'DragEvent Meta');
+  assert_true(drag.getModifierState('AltGraph'), 'DragEvent AltGraph');
+}, 'getModifierState() on MouseEvent\'s descendants: PointerEvent, WheelEvent, DragEvent');
+
+promise_test(async t => {
+  const transfer = new DataTransfer();
+  const item = transfer.items.add('some text', 'text/plain');
+  let calledSync = false;
+  const got = new Promise(resolve => item.getAsString(data => { calledSync = true; resolve(data); }));
+  assert_false(calledSync, 'the callback runs in a task, not synchronously');
+  assert_equals(await got, 'some text');
+}, 'getAsString() calls back with a text item\'s data');
+
+promise_test(async t => {
+  const transfer = new DataTransfer();
+  const item = transfer.items.add('first', 'text/plain');
+  const got = new Promise(resolve => item.getAsString(resolve));
+  transfer.items.clear();
+  transfer.items.add('second', 'text/plain');
+  assert_equals(await got, 'first', 'the data as it was when getAsString() was called');
+}, 'getAsString() passes the data the item had when it was called');
+
+promise_test(async t => {
+  const transfer = new DataTransfer();
+  const item = transfer.items.add(new File(['x'], 'x.txt', { type: 'text/plain' }));
+  assert_equals(item.kind, 'file');
+  let called = false;
+  item.getAsString(() => { called = true; });
+  assert_equals(item.getAsString(null), undefined, 'a null callback is a no-op');
+  await new Promise(resolve => t.step_timeout(resolve, 50));
+  assert_false(called, 'a file item never calls back');
+}, 'getAsString() never calls back for a file item');
+</script>

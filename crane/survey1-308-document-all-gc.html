@@ -1,0 +1,38 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>document.all keeps its Document: a held document.all whose document script dropped still reads its elements</title>
+<link rel="help" href="https://html.spec.whatwg.org/multipage/common-dom-interfaces.html#the-htmlallcollection-interface">
+<script src="/resources/testharness.js"></script>
+<script src="/resources/testharnessreport.js"></script>
+<script>
+// "All HTMLAllCollection objects are rooted at a Document": as with a live
+// HTMLCollection, script that keeps only the collection keeps the document
+// it is rooted at (Blink, Gecko and WebKit all do), so collecting garbage
+// while only the collection is held changes nothing it reads.
+const settle = () => new Promise(resolve => setTimeout(resolve, 0));
+
+promise_test(async () => {
+  let doc = document.implementation.createHTMLDocument('t');
+  doc.body.innerHTML = '<p id="one"></p><p id="two"></p>';
+  const all = doc.all;
+  doc = null;
+  for (let i = 0; i < 3; i++) {
+    TestUtils.gc();
+    await settle();
+  }
+  assert_equals(all.length, 6, 'html, head, title, body and the two p elements');
+  assert_equals(all[5].localName, 'p');
+  assert_equals(all.namedItem('two'), all[5], 'named access still reads the document');
+  assert_equals(all[0].ownerDocument.all, all, 'the document is the one the collection came from');
+}, 'A held document.all keeps its document across garbage collection');
+
+promise_test(async () => {
+  const doc = document.implementation.createHTMLDocument('t');
+  const all = doc.all;
+  for (let i = 0; i < 2; i++) {
+    TestUtils.gc();
+    await settle();
+  }
+  assert_equals(doc.all, all, '[SameObject] while the collection is held');
+}, 'document.all is the same object while it is held');
+</script>

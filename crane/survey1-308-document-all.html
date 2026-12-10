@@ -1,0 +1,75 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>document.all: length, indexed and named access, item(), the legacy call, [[IsHTMLDDA]]</title>
+<link rel="help" href="https://html.spec.whatwg.org/multipage/common-dom-interfaces.html#the-htmlallcollection-interface">
+<script src="/resources/testharness.js"></script>
+<script src="/resources/testharnessreport.js"></script>
+<div id="fixture"><input name="x" id="y"><div id="x"></div><div name="z"></div><form name="w"></form><span id="01"></span></div>
+<script>
+test(() => {
+  assert_equals(typeof document.all, 'undefined', 'typeof');
+  assert_false(!!document.all, 'ToBoolean');
+  assert_true(document.all == null, '== null');
+  assert_true(document.all == undefined, '== undefined');
+  assert_false(document.all === undefined, '!== undefined');
+  assert_true(document.all instanceof HTMLAllCollection);
+}, 'document.all keeps its [[IsHTMLDDA]] behaviours');
+
+test(() => {
+  assert_true('length' in HTMLAllCollection.prototype);
+  assert_true('namedItem' in HTMLAllCollection.prototype);
+  assert_equals(document.all, document.all, '[SameObject]');
+  assert_equals(document.all.length, document.getElementsByTagName('*').length);
+  const before = document.all.length;
+  const extra = document.createElement('p');
+  document.body.append(extra);
+  assert_equals(document.all.length, before + 1, 'live');
+  extra.remove();
+  assert_equals(document.all.length, before);
+}, 'length is the number of the document\'s elements, live');
+
+test(() => {
+  assert_equals(document.all[0], document.documentElement);
+  assert_equals(document.all[1], document.head);
+  const all = document.getElementsByTagName('*');
+  for (let i = 0; i < all.length; i++) assert_equals(document.all[i], all[i], `index ${i}`);
+  assert_equals(document.all[document.all.length], undefined, 'past the end');
+  assert_equals(document.all.item(0), document.documentElement, 'item(0)');
+  assert_equals(document.all(0), document.documentElement, 'the legacy call');
+  assert_equals(document.all.item('1'), document.head, 'an array index string');
+}, 'indexed access, item() and the call read the elements in tree order');
+
+test(() => {
+  assert_equals(document.all.namedItem('y'), document.querySelector('input'), 'by ID');
+  assert_equals(document.all.namedItem('w'), document.querySelector('form'), 'an "all"-named element by name');
+  assert_equals(document.all.namedItem('z'), null, 'a div\'s name attribute names nothing');
+  assert_equals(document.all.namedItem(''), null, 'the empty name');
+  assert_equals(document.all.namedItem('nothing'), null);
+  assert_equals(document.all.item('01'), document.getElementById('01'), '"01" is no array index: a name');
+  assert_equals(document.all.w, document.querySelector('form'), 'named property');
+  assert_true('w' in document.all);
+  assert_false(Object.keys(document.all).includes('w'), 'named properties are not enumerable');
+}, 'a single match is the element');
+
+test(() => {
+  const both = document.all.namedItem('x');
+  assert_true(both instanceof HTMLCollection, 'several matches make an HTMLCollection');
+  assert_array_equals(Array.from(both), [document.querySelector('input'), document.getElementById('x')]);
+  assert_equals(document.all('x').length, 2, 'the legacy call');
+  assert_equals(document.all.item('x').length, 2, 'item()');
+  const third = document.createElement('textarea');
+  third.name = 'x';
+  document.getElementById('fixture').append(third);
+  assert_equals(both.length, 3, 'live');
+  third.remove();
+  assert_equals(both.length, 2);
+}, 'several matches are a live HTMLCollection of the "all"-named elements and IDs');
+
+test(() => {
+  const doc = document.implementation.createHTMLDocument('');
+  const all = doc.all;
+  assert_equals(all.length, doc.getElementsByTagName('*').length);
+  doc.body.innerHTML = '<a name="q"></a><a name="q"></a>';
+  assert_equals(all.namedItem('q').length, 2);
+}, 'a document made by createHTMLDocument has its own document.all');
+</script>
