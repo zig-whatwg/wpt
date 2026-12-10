@@ -7,7 +7,11 @@
 promise_test(async () => {
   performance.clearResourceTimings();
   const url = new URL('rt2-server-timing.txt?independent-metrics', location.href).href;
-  await fetch(url);
+  // The entry is reported at the response's end of body (Fetch "fetch
+  // response handover": the report timing task is queued by the body's flush,
+  // ahead of the task that resolves text()), so the test reads the body
+  // before it reads the entry. fetch() alone resolves at the headers.
+  await (await fetch(url)).text();
   let entry = performance.getEntriesByName(url)[0];
   assert_not_equals(entry, undefined);
   const metrics = entry.serverTiming;

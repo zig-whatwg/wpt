@@ -8,9 +8,15 @@
 // HTML 12.2.1 "broadcast": setItem, removeItem and clear queue a storage
 // event at every other Window of the origin - here a frame whose script has
 // never read localStorage, as in WPT's PrefixedLocalStorage - and none at the
-// window that made the change. setItem of the same value, and removeItem of
-// an absent key, change nothing and broadcast nothing.
+// window that made the change. setItem of the same value, removeItem of an
+// absent key and clear() of an empty map (clear() step 1) change nothing and
+// broadcast nothing.
 async_test(t => {
+  // The test owns its storage: an earlier file of this origin in the same
+  // browser may have left keys, and whether its clear() broadcast must not
+  // depend on them. Cleared before the frame exists, so no event reaches it.
+  localStorage.clear();
+  t.add_cleanup(() => localStorage.clear());
   const frame = document.createElement("iframe");
   frame.src = "resources/iframe-src-hello.html";
   frame.onload = t.step_func(() => {
@@ -20,8 +26,8 @@ async_test(t => {
     window.addEventListener("storage", () => own++);
     w.addEventListener("storage", t.step_func(e => {
       seen.push(e);
-      if (seen.length < 4) return;
-      const [set, change, remove, clear] = seen;
+      if (seen.length < 5) return;
+      const [set, change, remove, again, clear] = seen;
       assert_true(set instanceof w.StorageEvent, "a StorageEvent of the frame's realm");
       assert_true(set.isTrusted, "trusted");
       assert_equals(set.type, "storage");
@@ -30,9 +36,10 @@ async_test(t => {
       assert_equals(set.storageArea, w.localStorage, "the frame's own Storage object");
       assert_array_equals([change.key, change.oldValue, change.newValue], ["crane-k", "v1", "v2"]);
       assert_array_equals([remove.key, remove.oldValue, remove.newValue], ["crane-k", "v2", null]);
+      assert_array_equals([again.key, again.oldValue, again.newValue], ["crane-k", null, "v3"]);
       assert_array_equals([clear.key, clear.oldValue, clear.newValue], [null, null, null]);
       t.step_timeout(() => {
-        assert_equals(seen.length, 4, "no event for the changes that changed nothing");
+        assert_equals(seen.length, 5, "no event for the changes that changed nothing");
         assert_equals(own, 0, "the window that changed it hears nothing");
         t.done();
       }, 100);
@@ -43,6 +50,8 @@ async_test(t => {
     localStorage.setItem("crane-k", "v2");
     localStorage.removeItem("crane-k");
     localStorage.removeItem("crane-k");
+    localStorage.clear();
+    localStorage.setItem("crane-k", "v3");
     localStorage.clear();
   });
   document.body.append(frame);

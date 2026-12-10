@@ -41,7 +41,16 @@ function removedFrame() {
   return { w, kept };
 }
 
+// The frame's Storage expando is a named property: an item of the origin's
+// local storage, which outlives the frame. Each test removes it at its end, so
+// no later file of the origin finds it (a leftover key made a later file's
+// clear() broadcast where alone it broadcast nothing: zig-whatwg/crane#300).
+function forgetStorageExpando(t) {
+  t.add_cleanup(() => localStorage.removeItem("r2Expando"));
+}
+
 promise_test(async t => {
+  forgetStorageExpando(t);
   const { w, kept } = removedFrame();
   await new Promise(r => t.step_timeout(r, 20));
   await collect(t);
@@ -57,6 +66,7 @@ promise_test(async t => {
 }, "a removed frame's Window, Document and their objects answer while script holds its WindowProxy");
 
 promise_test(async t => {
+  forgetStorageExpando(t);
   assert_true(!!(self.TestUtils && TestUtils.gc), "TestUtils.gc is available");
   // Made in a function of their own, so no register of this suspended async
   // function still holds one.
