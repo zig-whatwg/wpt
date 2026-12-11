@@ -10,8 +10,14 @@ promise_test(async t => {
   const s = getSelection();
   t.add_cleanup(() => s.removeAllRanges());
   (() => {
+    // The text node sits in its own element: appended straight to body, it
+    // was body's last child when the parser reached the newline after this
+    // script, and HTML's "insert a character" appends that newline to an
+    // adjacent Text node ("kept selection\n" in Chrome 157, Firefox 161 and
+    // Safari 27.0.1: lane conf2 probe, 2026-12-11).
+    const holder = document.body.appendChild(document.createElement("div"));
     const node = document.createTextNode("kept selection");
-    document.body.append(node);
+    holder.append(node);
     const range = document.createRange();
     range.setStart(node, 1);
     range.setEnd(node, 5);
@@ -27,7 +33,7 @@ promise_test(async t => {
   assert_equals(s.anchorNode.data, "kept selection");
   assert_equals(s.anchorOffset, 1);
   assert_equals(s.focusOffset, 5);
-  s.anchorNode.remove();
+  s.anchorNode.parentNode.remove();
 }, "Selection retains the same Range after all script references to it are dropped");
 </script>
 <script>

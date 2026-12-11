@@ -210,12 +210,21 @@ test(() => {
   assert_equals(select.options[1].selected, true);
   assert_equals(select.options[0].selected, false, 'and deselects the others');
 
-  // The dirtiness half: a later `selected` attribute write must not clobber what
-  // the value setter chose.
+  // The dirtiness half. The value setter sets the dirtiness of the option it
+  // selects, and only that one (HTML select.value setter step 3), so that
+  // option's `selected` attribute no longer matters (Chrome 157 and Firefox
+  // 161 keep 'b'; Safari 27.0.1 answers 'a') ...
+  select.options[1].setAttribute('selected', '');
+  select.options[1].removeAttribute('selected');
+  assert_equals(select.value, 'b', 'the chosen option is dirty: its attribute no longer wins');
+  // ... while another option's still does: adding `selected` to an option
+  // whose dirtiness is false sets its selectedness (option attribute change
+  // steps, step 4.1), which deselects the others (Chrome 157 and Safari 27.0.1
+  // answer 'a'; Firefox 161 keeps 'b'). Lane conf2 probe, 2026-12-11.
   select.options[0].setAttribute('selected', '');
-  assert_equals(select.value, 'b', 'the attribute no longer wins');
-  assert_equals(select.options[0].defaultSelected, true, 'but defaultSelected sees it');
-}, 'select.value selects by option value and detaches from the attributes');
+  assert_equals(select.value, 'a', 'the other options are not dirty: their attribute still selects');
+  assert_equals(select.options[0].defaultSelected, true, 'and defaultSelected sees it');
+}, 'select.value selects by option value and detaches only that option from the attributes');
 
 test(() => {
   const select = abSelect();

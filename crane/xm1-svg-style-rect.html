@@ -29,14 +29,19 @@ promise_test(async () => {
   assert_equals(weak.deref().style, style);
   assert_equals(weak.deref().getAttribute('style'), 'color: red;');
 }, 'retained SVG inline style keeps its detached owner alive');
+// createSVGRect returns SVG's own SVGRect: w3c/svgwg#1143 (merged 2026-06-29)
+// reverted the SVG*->DOM* geometry aliases (ruling svgtyped1-2). Chrome 157,
+// Firefox 161 and Safari 27.0.1 all answer "[object SVGRect]", an object that
+// is no DOMRect and has no top/right/bottom/left (lane conf2 probe,
+// 2026-12-11).
 test(() => {
   const root = svg('svg'), a = root.createSVGRect(), b = root.createSVGRect();
-  assert_true(a instanceof DOMRect);
+  assert_true(a instanceof SVGRect);
+  assert_false(a instanceof DOMRectReadOnly, 'no DOMRect');
   assert_not_equals(a, b);
-  for (const key of ['x', 'y', 'width', 'height', 'top', 'right', 'bottom', 'left']) assert_equals(a[key], 0, key);
+  for (const key of ['x', 'y', 'width', 'height']) assert_equals(a[key], 0, key);
   a.x = 3; a.y = 4; a.width = 5; a.height = 6;
-  assert_equals(a.right, 8);
-  assert_equals(a.bottom, 10);
+  assert_array_equals([a.x, a.y, a.width, a.height], [3, 4, 5, 6]);
   assert_equals(b.x, 0);
 }, 'createSVGRect returns fresh mutable zero rectangles');
 test(() => {

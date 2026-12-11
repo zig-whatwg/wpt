@@ -20,12 +20,20 @@ test(t => {
   destination.append(element);
   assert_equals(destination.customElementRegistry, null);
   assert_equals(element.customElementRegistry, null);
-  assert_array_equals(events, ['connected', 'disconnected', 'adopted']);
+  // DOM "insert" step 7.7.1 enqueues connectedCallback only for an element
+  // whose custom element registry is non-null, but Chrome 157, Firefox 161 and
+  // Safari 27.0.1 all report the null registry above and still run
+  // connectedCallback here (lane conf2 probe, 2026-12-11), as upstream
+  // custom-elements/connected-callbacks.html asserts for "a new document"
+  // (all three pass it: aligned stable wpt.fyi runs of wpt 9145fa2dc4).
+  // Crane follows the browsers by its stated deviation CE2-S3 (golden rule 2;
+  // src/dom/mutation.zig runCustomElementInsertionSteps); ruling conf2-1.
+  assert_array_equals(events, ['connected', 'disconnected', 'adopted', 'connected']);
   document.body.append(element);
   t.add_cleanup(() => element.remove());
   assert_equals(element.customElementRegistry, customElements);
   assert_array_equals(events.slice(-3), ['disconnected', 'adopted', 'connected']);
-}, 'A global element adopted into a registry-less document skips insertion reactions');
+}, 'A global element adopted into a registry-less document keeps its insertion reactions');
 
 test(t => {
   const events = [];

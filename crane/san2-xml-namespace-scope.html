@@ -37,6 +37,14 @@ test(() => {
   root.setAttributeNS(XMLNS, "xmlns", "urn:one");
   const child = root.appendChild(doc.createElementNS("urn:one", "p:child"));
   child.setAttributeNS(XMLNS, "xmlns:p", "urn:one");
-  assert_equals(serialize(root), '<root xmlns="urn:one"><p:child xmlns:p="urn:one"/></root>');
-}, "An element keeps its prefix when its namespace is also the default namespace");
+  // DOM Parsing 5.2.1.1 step 11: an element whose namespace is the inherited
+  // default namespace serializes its local name alone. Crane follows Chrome
+  // here (the user's ruling of 2026-10-20, kept by ruling conf2-1;
+  // src/html/serialization.zig), as
+  // upstream domparsing/XMLSerializer-serializeToString.html asserts ("Check
+  // if start tag serialization drops element prefix if the namespace is same
+  // as inherited default namespace."). Firefox 161 and Safari 27.0.1 keep the
+  // prefix (lane conf2 probe, 2026-12-11).
+  assert_equals(serialize(root), '<root xmlns="urn:one"><child xmlns:p="urn:one"/></root>');
+}, "An element in the inherited default namespace drops its prefix, as Chrome does");
 </script>

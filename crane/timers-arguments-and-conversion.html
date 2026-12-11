@@ -8,26 +8,40 @@
 // long setTimeout(TimerHandler handler, optional long timeout = 0, any... arguments);
 // TimerHandler is (TrustedScript or DOMString or Function).
 
+// The handler is the timer's own function, not a t.step_func wrapper:
+// testharness.js's step_func calls the wrapped function with this = the Test
+// (Test.prototype.step_func's this_obj), so a wrapped handler sees the Test,
+// never the callback this value the timer passed. Chrome 157, Firefox 161 and
+// Safari 27.0.1 all failed the wrapped form with "[object Object]" (lane conf2
+// probe, 2026-12-11). HTML timer initialization steps 8.3-8.4: thisArg is the
+// WindowProxy, passed as the callback this value with the extra arguments.
 async_test(t => {
-  setTimeout(t.step_func_done(function (a, b, c) {
-    assert_equals(this, window, "callback this value");
-    assert_equals(arguments.length, 2, "arguments.length");
-    assert_equals(a, 1);
-    assert_equals(b, "two");
-    assert_equals(c, undefined);
-  }), 0, 1, "two");
+  setTimeout(function (a, b, c) {
+    const thisValue = this, argumentCount = arguments.length;
+    t.step(() => {
+      assert_equals(thisValue, window, "callback this value");
+      assert_equals(argumentCount, 2, "arguments.length");
+      assert_equals(a, 1);
+      assert_equals(b, "two");
+      assert_equals(c, undefined);
+    });
+    t.done();
+  }, 0, 1, "two");
 }, "setTimeout passes its extra arguments to a Function handler, with this = window");
 
 async_test(t => {
   let runs = 0;
-  const id = setInterval(t.step_func(function (x) {
-    assert_equals(this, window, "callback this value");
-    assert_equals(x, "arg");
+  const id = setInterval(function (x) {
+    const thisValue = this;
+    t.step(() => {
+      assert_equals(thisValue, window, "callback this value");
+      assert_equals(x, "arg");
+    });
     if (++runs === 2) {
       clearInterval(id);
       t.done();
     }
-  }), 0, "arg");
+  }, 0, "arg");
 }, "setInterval passes its extra arguments on every run");
 
 test(() => {

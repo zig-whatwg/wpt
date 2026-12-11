@@ -59,8 +59,18 @@ test(() => {
     maximum: logged("maximum", 2), initial: logged("initial", 1),
     element: logged("element", "anyfunc"), address: logged("address", "i32"),
   }));
+  // The browsers read `element` before `address`, not in the WebIDL
+  // dictionary's lexicographic order: Chrome 157 and Firefox 161 read element,
+  // address, initial, maximum; Safari 27.0.1 reads address first (lane conf2
+  // probe, 2026-12-11; the same split as lane v8up's 2026-11-11 probe, whose
+  // golden-rule-2 reading took the majority in f5db8bc2eef and
+  // tests/v8/wh_wasm_address_descriptor_test.zig; ruling conf2-1 keeps that
+  // standing decision for this test). This is V8's own order:
+  // v8 15.7-lkgr src/wasm/wasm-js.cc WebAssemblyTableImpl reads "element"
+  // (line 1530), then GetAddressType (1568), then "initial" (1576) and
+  // "maximum" (1585).
   assert_array_equals(order, [
-    "address", "address toString", "element", "element toString",
+    "element", "element toString", "address", "address toString",
     "initial", "initial valueOf", "maximum", "maximum valueOf",
   ]);
 }, "Order of evaluation for a descriptor with address");
