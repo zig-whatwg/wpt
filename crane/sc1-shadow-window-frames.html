@@ -6,14 +6,23 @@
 <script src="/resources/testharnessreport.js"></script>
 <body>
 <script>
+// A frame's name attribute names its navigable when the navigable is created
+// ("The given value is used to name the element's content navigable if
+// present when that is created"): Chrome and Safari read a name set after
+// insertion as no target name at all, so each name here is set before the
+// frame is inserted.
+function namedFrame(name) {
+  const frame = document.createElement('iframe');
+  frame.name = name;
+  return frame;
+}
+
 for (const mode of ['open', 'closed']) {
   test(t => {
     const host = document.body.appendChild(document.createElement('div'));
     t.add_cleanup(() => host.remove());
     const root = host.attachShadow({mode});
-    const secret = document.createElement('iframe');
-    secret.name = `sc1-secret-${mode}`;
-    root.appendChild(secret);
+    const secret = root.appendChild(namedFrame(`sc1-secret-${mode}`));
     assert_equals(window.length, 0, 'shadow frame is not in the document-tree list');
     assert_equals(window[0], undefined, 'read before contentWindow cannot expose the frame');
     assert_false(secret.name in window);
@@ -25,14 +34,12 @@ for (const mode of ['open', 'closed']) {
 test(t => {
   const host = document.body.appendChild(document.createElement('div'));
   const root = host.attachShadow({mode: 'closed'});
-  const secret = root.appendChild(document.createElement('iframe'));
-  secret.name = 'sc1-duplicate-frame';
-  const first = document.body.appendChild(document.createElement('iframe'));
-  first.name = 'sc1-first-frame';
-  const second = document.body.appendChild(document.createElement('iframe'));
-  second.name = 'sc1-duplicate-frame';
+  root.appendChild(namedFrame('sc1-duplicate-frame'));
+  const first = document.body.appendChild(namedFrame('sc1-first-frame'));
+  const second = document.body.appendChild(namedFrame('sc1-duplicate-frame'));
   t.add_cleanup(() => { host.remove(); first.remove(); second.remove(); });
   assert_equals(window.length, 2);
+  assert_equals(window['sc1-first-frame'], first.contentWindow);
   assert_equals(window[0], first.contentWindow);
   assert_equals(window[1], second.contentWindow);
   assert_equals(window['sc1-duplicate-frame'], second.contentWindow);

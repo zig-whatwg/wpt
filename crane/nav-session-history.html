@@ -1,5 +1,6 @@
 <!DOCTYPE html>
 <meta charset="utf-8">
+<meta name="timeout" content="long">
 <title>Crane: session history - length, pushState, back and forward</title>
 <link rel="help" href="https://html.spec.whatwg.org/multipage/nav-history-apis.html#the-history-interface">
 <link rel="help" href="https://html.spec.whatwg.org/multipage/browsing-the-web.html#apply-the-history-step">
@@ -10,6 +11,13 @@
 "use strict";
 function loaded(f) {
   return new Promise(r => f.addEventListener("load", r, { once: true }));
+}
+// `await loaded(f)` resumes inside the frame's load event, before its
+// document has completely loaded, where a navigation is a replace ("navigate
+// an iframe or frame" step 2, "Location-object navigate" step 3): Chrome,
+// Firefox and Safari add no entry for it. Each navigation waits a task first.
+function nextTask(t) {
+  return new Promise(r => t.step_timeout(r, 0));
 }
 
 promise_test(async t => {
@@ -47,6 +55,7 @@ promise_test(async t => {
   t.add_cleanup(() => f.remove());
   await load;
   assert_equals(history.length, start, "a frame's first document replaces its initial about:blank");
+  await nextTask(t);
 
   load = loaded(f);
   f.src = "resources/nav-probe.html?h2";
@@ -64,8 +73,17 @@ promise_test(async t => {
   await load;
   assert_equals(f.contentWindow.probeSearch, "?h2");
 
+  // HTML "destroy a child navigable" and Firefox 161; Chrome 157 and Safari 27
+  // keep the entries (user ruling 2026-11-28, crane/netnav2-removed-iframe-history.html).
+  // The removal's "update for navigable creation/destruction" runs as session
+  // history traversal steps, and the History length follows when they have run:
+  // Firefox drops it at once, and so does Crane unless the traversal that loaded
+  // the frame is still applying, whose end writes it (the spec's queued timing).
+  // So the length is awaited, not read at once (crane/netnav2-removed-iframe-history.html
+  // reads it at once, with no traversal running).
+  await nextTask(t);
   f.remove();
-  assert_equals(history.length, start, "removing the frame removes its entries");
+  await t.step_wait(() => history.length === start, "removing the frame removes its entries", 1000, 100);
 }, "a frame's navigations and traversals");
 
 promise_test(async t => {
@@ -75,6 +93,7 @@ promise_test(async t => {
   document.body.appendChild(f);
   t.add_cleanup(() => f.remove());
   await load;
+  await nextTask(t);
   const w = f.contentWindow;
   const start = history.length;
   w.location.hash = "a";

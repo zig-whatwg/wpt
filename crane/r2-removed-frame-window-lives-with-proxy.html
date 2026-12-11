@@ -57,7 +57,15 @@ promise_test(async t => {
   assert_true(w.closed, "closed");
   assert_equals(w.document, kept.document, "document");
   assert_equals(w.document.body, kept.body, "document.body");
-  assert_equals(w.document.getSelection(), kept.selection, "getSelection()");
+  // getSelection() answers null for a document with no browsing context
+  // (Selection API, "getSelection() method"): Chrome, Firefox and Safari. The
+  // Selection taken before the removal is still the one script holds.
+  assert_equals(w.document.getSelection(), null, "getSelection() without a browsing context");
+  // HTML's localStorage getter step 1 returns the Document's local storage
+  // holder, which the removal leaves in place. The browsers differ from the
+  // spec here: Chrome 157 and Safari 27 answer null, Firefox 161 throws
+  // (NS_ERROR_FAILURE); none has said it rejects the spec text, so Crane keeps
+  // the spec's answer.
   assert_equals(w.localStorage, kept.storage, "localStorage");
   assert_equals(w.navigator, kept.navigator, "navigator");
   assert_equals(w.document.all, kept.all, "document.all");

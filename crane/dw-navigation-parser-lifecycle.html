@@ -11,13 +11,16 @@ const observed = new Map();
 addEventListener('message', event => {
   if (!event.data || event.data.kind !== 'dw-navigation') return;
   const entry = observed.get(event.data.id);
-  if (entry) entry.events.push(event.data.event);
+  if (!entry) return;
+  entry.events.push(event.data.event);
+  if (event.data.event === 'DOMContentLoaded') entry.contentLoaded();
 });
 
 async function waitingFrame(t, srcdoc = false, bytes = false) {
   const id = String(++serial);
   const frame = document.createElement('iframe');
   const entry = {events: [], frame};
+  entry.contentLoadedMessage = new Promise(resolve => { entry.contentLoaded = resolve; });
   observed.set(id, entry);
   t.add_cleanup(() => { frame.remove(); observed.delete(id); });
   const ready = new Promise(resolve => {
@@ -49,7 +52,12 @@ async function completeFrame(t, srcdoc, bytes = false) {
   await new Promise(resolve => entry.frame.addEventListener('load', resolve, {once: true}));
   assert_equals(entry.frame.contentDocument.getElementById('after').textContent, bytes ? 'café' : 'after');
   assert_equals(entry.frame.contentDocument.readyState, 'complete');
-  // Message tasks precede the frame load task queued by completely finish loading.
+  // The child's reports are message tasks of their own, which the frame's
+  // load event may come before (HTML's "completely finish loading" queues it
+  // as an element task, on another task source): at that event Chrome 157
+  // had delivered ['ready', 'script'], Safari 27 ['ready'], Firefox 161 one
+  // or the other. So the sequence is read once the last report has arrived.
+  await entry.contentLoadedMessage;
   assert_array_equals(entry.events, ['ready', 'script', 'DOMContentLoaded']);
   if (bytes) assert_equals(entry.frame.contentDocument.characterSet, 'windows-1252');
 }

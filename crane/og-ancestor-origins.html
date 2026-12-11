@@ -46,8 +46,11 @@ test(t => {
   t.add_cleanup(() => frame.remove());
   frame.referrerPolicy = 'no-referrer';
   document.body.append(frame);
-  // Chrome 154 and Safari 27 expose the ancestor despite the container's
-  // referrerpolicy; their majority takes precedence over HTML's newer masking.
-  assert_array_equals(Array.from(frame.contentWindow.location.ancestorOrigins), [window.origin]);
-}, 'Container referrerpolicy does not mask ancestor origins in the browser majority');
+  // HTML masks the parent's origin for a no-referrer container
+  // (whatwg/html#11560, "internal ancestor origin objects list creation
+  // steps" step 8). Firefox ships it (161: ["null"]); Chrome 157 and Safari
+  // 27 still expose the origin. A newer spec one browser ships is the one
+  // golden rule 2 follows (crane/gr2-ancestor-origins-masking.html).
+  assert_array_equals(Array.from(frame.contentWindow.location.ancestorOrigins), ['null']);
+}, 'Container referrerpolicy no-referrer masks the ancestor origin');
 </script>

@@ -60,7 +60,10 @@ test(function() {
   var iframe = document.createElement('iframe');
   document.body.appendChild(iframe);
   assert_not_equals(iframe.contentWindow, null, 'contentWindow exists after insertion');
-  assert_true(iframe.contentWindow instanceof Window, 'contentWindow is Window');
+  // The frame's Window is its own realm's: an instance of that realm's
+  // Window, not of this one's (Chrome, Firefox and Safari).
+  assert_true(iframe.contentWindow instanceof iframe.contentWindow.Window, 'contentWindow is Window');
+  assert_false(iframe.contentWindow instanceof Window, "not this realm's Window");
   iframe.remove();
 }, 'Phase 7.2: Connected iframe has contentWindow');
 
@@ -68,7 +71,8 @@ test(function() {
   var iframe = document.createElement('iframe');
   document.body.appendChild(iframe);
   assert_not_equals(iframe.contentDocument, null, 'contentDocument exists');
-  assert_true(iframe.contentDocument instanceof Document, 'contentDocument is Document');
+  assert_true(iframe.contentDocument instanceof iframe.contentWindow.Document, 'contentDocument is Document');
+  assert_false(iframe.contentDocument instanceof Document, "not this realm's Document");
   iframe.remove();
 }, 'Phase 7.3: Connected iframe has contentDocument');
 

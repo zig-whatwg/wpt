@@ -28,17 +28,22 @@ promise_test(async () => {
 }, "The top-level document");
 
 promise_test(async () => {
+  // The frame's document reports each step by postMessage, a task of its
+  // own; where the iframe element's load event falls among those tasks
+  // differs between the browsers (Chrome and Safari fire it before the first
+  // message arrives, Firefox after DOMContentLoaded's), so it is awaited
+  // apart from the frame's own sequence.
   const got = [];
   const done = new Promise(r => addEventListener("message", e => {
     got.push(e.data);
     if (e.data.startsWith("pageshow")) r();
   }));
   const f = document.createElement("iframe");
-  const elementLoad = new Promise(r => f.addEventListener("load", () => { got.push("iframe element load"); r(); }));
+  const elementLoad = new Promise(r => f.addEventListener("load", r, { once: true }));
   f.src = "resources/lifecycle-probe.html";
   document.body.appendChild(f);
   await Promise.all([done, elementLoad]);
-  assert_array_equals(got.slice(0, 6), [
+  assert_array_equals(got, [
     "script loading",
     "readystatechange interactive",
     "DOMContentLoaded",
