@@ -6,6 +6,9 @@
 <script>
 // Structural browser ties use Fetch's extract-a-MIME-type algorithm.
 // Blob type still uses the browsers' lowercase/printable-ASCII normalization.
+// Both objects have a null body, as fetch/content-type/response.window.js
+// gives its Response none: with a body, Chrome and Safari keep the raw
+// Content-Type (Firefox extracts), which mim2-blob-body-type.html pins.
 for (const kind of ['Request', 'Response']) {
   for (const [input, expected] of [
     ['text/html;charset=gbk;charset=windows-1255', 'text/html;charset=gbk'],
@@ -24,7 +27,7 @@ for (const kind of ['Request', 'Response']) {
   ]) {
     promise_test(async () => {
       const init = {headers: {'Content-Type': input}};
-      const body = kind === 'Request' ? new Request('about:blank', init) : new Response('body', init);
+      const body = kind === 'Request' ? new Request('about:blank', init) : new Response(null, init);
       assert_equals((await body.blob()).type, expected);
     }, kind + ' extracts ' + JSON.stringify(input));
   }
