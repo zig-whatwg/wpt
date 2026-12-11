@@ -1,0 +1,59 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>IntersectionObserver: a target with no box never intersects</title>
+<link rel="help" href="https://w3c.github.io/IntersectionObserver/#update-intersection-observations-algo">
+<meta name="assert" content="A target with no box (display:none on it or an ancestor, display:contents, disconnected) gets one initial entry that is not intersecting, with a zero ratio and zero boundingClientRect, intersectionRect and rootBounds, as Chrome, Firefox and Safari report it. GH #320.">
+<script src="/resources/testharness.js"></script>
+<script src="/resources/testharnessreport.js"></script>
+<div id="none" style="display:none; width:100px; height:50px"></div>
+<div style="display:none"><div id="inner" style="width:100px; height:50px"></div></div>
+<div id="contents" style="display:contents"><span>x</span></div>
+<script>
+function entriesFor(target) {
+  return new Promise(resolve => {
+    const seen = [];
+    const observer = new IntersectionObserver(entries => seen.push(...entries));
+    observer.observe(target);
+    // Two frames and a task: the initial entry and anything after it.
+    requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(() => {
+      observer.disconnect();
+      resolve(seen);
+    }, 100)));
+  });
+}
+
+function assert_no_box_entries(entries, target, what) {
+  assert_equals(entries.length, 1, what + ": one initial entry, and none after it");
+  const entry = entries[0];
+  assert_equals(entry.target, target, what + ": target");
+  assert_false(entry.isIntersecting, what + ": isIntersecting");
+  assert_equals(entry.intersectionRatio, 0, what + ": intersectionRatio");
+  for (const name of ["boundingClientRect", "intersectionRect", "rootBounds"]) {
+    const rect = entry[name];
+    assert_not_equals(rect, null, what + ": " + name + " is a rect");
+    assert_array_equals([rect.x, rect.y, rect.width, rect.height], [0, 0, 0, 0], what + ": " + name);
+  }
+}
+
+promise_test(async () => {
+  const target = document.getElementById("none");
+  assert_no_box_entries(await entriesFor(target), target, "a display:none target");
+}, "A display:none target is not intersecting");
+
+promise_test(async () => {
+  const target = document.getElementById("inner");
+  assert_no_box_entries(await entriesFor(target), target, "a target under a display:none ancestor");
+}, "A target under a display:none ancestor is not intersecting");
+
+promise_test(async () => {
+  const target = document.getElementById("contents");
+  assert_no_box_entries(await entriesFor(target), target, "a display:contents target");
+}, "A display:contents target is not intersecting");
+
+promise_test(async () => {
+  const target = document.createElement("div");
+  target.style.width = "100px";
+  target.style.height = "50px";
+  assert_no_box_entries(await entriesFor(target), target, "a disconnected target");
+}, "A disconnected target is not intersecting");
+</script>

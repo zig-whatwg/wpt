@@ -137,9 +137,11 @@ test(function() {
   iframe.style.border = 'none';  // Remove default border which affects dimensions
   document.body.appendChild(iframe);
 
-  var rect = iframe.getBoundingClientRect();
-  assert_equals(rect.width, 400, 'CSS width applied');
-  assert_equals(rect.height, 300, 'CSS height applied');
+  // The cascade, not the box: getComputedStyle answers the computed width
+  // and height (a box's geometry is the renderer's, GH #281).
+  var style = window.getComputedStyle(iframe);
+  assert_equals(style.width, '400px', 'CSS width applied');
+  assert_equals(style.height, '300px', 'CSS height applied');
 
   iframe.remove();
 }, 'Phase 21.2: CSS dimensions work');
