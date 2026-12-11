@@ -23,6 +23,10 @@ async function loadFrame(t) {
   await loaded;
   const win = frame.contentWindow;
   assert_equals(win.location.pathname, "/cookies/resources/echo-cookie.html");
+  // The frame's commands reach the runner through the test window (wptrunner's
+  // testdriver-extra.js: a window that is not the test window needs set_test_context);
+  // each carries the frame's id as its context.
+  win.test_driver.set_test_context(window);
   return win;
 }
 

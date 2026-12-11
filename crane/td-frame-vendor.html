@@ -1,12 +1,23 @@
 <!DOCTYPE html>
 <meta charset="utf-8">
-<title>A frame or a popup that loads testdriver.js itself gets Crane's vendor implementation</title>
+<title>A frame or a popup that loads testdriver.js itself, with the test window as its test context, drives its own document</title>
 <script src="/resources/testharness.js"></script>
 <script src="/resources/testharnessreport.js"></script>
+<script src="/resources/testdriver.js"></script>
+<script src="/resources/testdriver-vendor.js"></script>
 <body>
 <script>
+// The frame or popup sends its test_driver commands here, its test context, and this
+// window's testdriver passes them on to the runner (wptrunner's testdriver-extra.js); the
+// child's own report is the message that carries clicked or error.
 function nextMessage() {
-  return new Promise(resolve => window.addEventListener("message", e => resolve(e.data), {once: true}));
+  return new Promise(resolve => {
+    window.addEventListener("message", function listener(e) {
+      if (!e.data || !("clicked" in e.data || "error" in e.data)) return;
+      window.removeEventListener("message", listener);
+      resolve(e.data);
+    });
+  });
 }
 
 promise_test(async t => {

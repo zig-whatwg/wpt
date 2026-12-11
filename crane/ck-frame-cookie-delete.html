@@ -19,6 +19,9 @@ promise_test(async t => {
   win.document.cookie = 'ck_frame_delete=present';
   t.add_cleanup(() => { win.document.cookie = 'ck_frame_delete=; Max-Age=0'; });
   assert_true(win.getCookies().split('; ').includes('ck_frame_delete=present'));
+  // The frame's command reaches the runner through the test window (wptrunner's
+  // testdriver-extra.js: a window that is not the test window needs set_test_context).
+  win.test_driver.set_test_context(window);
   const cookies = await win.test_driver.get_all_cookies();
   assert_true(cookies.some(cookie => cookie.name === 'ck_frame_delete'), 'The command sees the frame path');
   await win.expireCookies();

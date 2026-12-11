@@ -8,7 +8,10 @@
 <script>
 "use strict";
 // The popup's own commands, and its frame's, run while script runs there: each answers
-// for its own window's document (WebDriver 14), not "no such window".
+// for its own window's document (WebDriver 14), not "no such window". They reach the
+// runner through the test window, this popup's opener (wptrunner's testdriver-extra.js:
+// a window that is not the test window needs set_test_context).
+test_driver.set_test_context(opener);
 
 promise_test(async t => {
   document.cookie = "td_popup=1";
@@ -29,6 +32,7 @@ promise_test(async t => {
   document.body.appendChild(frame);
   await loaded;
   const win = frame.contentWindow;
+  win.test_driver.set_test_context(opener);
   win.document.cookie = "td_popup_frame=2";
   t.add_cleanup(() => { win.document.cookie = "td_popup_frame=; Max-Age=0"; });
   const cookies = await win.test_driver.get_all_cookies();

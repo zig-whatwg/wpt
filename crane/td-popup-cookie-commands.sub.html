@@ -3,9 +3,13 @@
 <title>testdriver cookie commands from a cross-origin popup and from a frame inside it</title>
 <script src="/resources/testharness.js"></script>
 <script src="/resources/testharnessreport.js"></script>
+<script src="/resources/testdriver.js"></script>
+<script src="/resources/testdriver-vendor.js"></script>
 <script src="/common/get-host-info.sub.js"></script>
 <script>
 "use strict";
+// The popup and its frame send their test_driver commands here, their test context: this
+// window's testdriver passes them on to the runner (wptrunner's testdriver-extra.js).
 test(() => {
   const popup = window.open(get_host_info().HTTP_REMOTE_ORIGIN + "/crane/resources/td-popup-cookie-commands-child.html");
   add_completion_callback(() => popup.close());

@@ -4,9 +4,13 @@
 <script src="/resources/testdriver.js"></script>
 <script src="/resources/testdriver-vendor.js"></script>
 <script>
-// A frame or popup that loads testdriver itself drives its own document.
+// A frame or popup that loads testdriver itself drives its own document. Its commands
+// travel through the test window, as wptrunner's testdriver-extra.js sends a non-test
+// window's: set_test_context names that window, and each command carries this window's
+// id as its context.
+const target = parent !== window ? parent : opener;
+test_driver.set_test_context(target);
 window.onload = async () => {
-  const target = parent !== window ? parent : opener;
   const button = document.getElementById("button");
   let clicked = false;
   button.addEventListener("click", e => clicked = e.isTrusted);

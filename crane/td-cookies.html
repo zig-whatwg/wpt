@@ -55,7 +55,10 @@ promise_test(async t => {
   t.add_cleanup(() => w.close());
   await ready;
   document.cookie = "td_w=4; path=/";
-  // A command run in the popup's realm answers for the popup's document.
+  // A command run in the popup's realm answers for the popup's document. It reaches the
+  // runner through the test window (wptrunner's testdriver-extra.js: a window that is not
+  // the test window needs set_test_context).
+  w.test_driver.set_test_context(window);
   const popupCookies = await w.test_driver.get_all_cookies();
   assert_array_equals(popupCookies.map(c => c.name), ["td_w"]);
   await w.test_driver.delete_all_cookies();

@@ -4,6 +4,10 @@
 <link rel="help" href="https://html.spec.whatwg.org/multipage/dom.html#dom-document-cookie">
 <script src="/resources/testharness.js"></script>
 <script src="/resources/testharnessreport.js"></script>
+<!-- The popup and its frame send their test_driver commands here, their root test context:
+     this window's testdriver passes them on to the runner (wptrunner's testdriver-extra.js). -->
+<script src="/resources/testdriver.js"></script>
+<script src="/resources/testdriver-vendor.js"></script>
 <script src="/common/get-host-info.sub.js"></script>
 <script>
 test(t => {
