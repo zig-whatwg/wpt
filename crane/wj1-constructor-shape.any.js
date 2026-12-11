@@ -10,7 +10,12 @@ for (const [name,args] of [
   test(() => {
     const C = WebAssembly[name];
     assert_equals(C.name,name);
-    assert_equals(C.length,1);
+    // WebIDL length: the shortest argument list of the effective overload set.
+    // Exception(exceptionTag, payload, optional options) has length 2: the Wasm
+    // JS API IDL, WebAssembly/spec#2123 and upstream WPT 288c467d35 (2026-03-30)
+    // assert it and Chrome ships it; Firefox 161 and Safari still answer 1
+    // (golden rule 2, the v8up ruling: spec + WPT + Chrome).
+    assert_equals(C.length,name === 'Exception' ? 2 : 1);
     assert_equals(Object.getPrototypeOf(C),Function.prototype);
     assert_true(Function.prototype.toString.call(C).includes('[native code]'));
     for (const key of ['name','length','prototype']) {

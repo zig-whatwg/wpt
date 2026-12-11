@@ -2,25 +2,35 @@
 <meta charset="utf-8">
 <title>The Window object's prototype chain</title>
 <link rel="help" href="https://html.spec.whatwg.org/#the-window-object">
+<link rel="help" href="https://webidl.spec.whatwg.org/#interface-prototype-object">
 <link rel="help" href="https://webidl.spec.whatwg.org/#named-properties-object">
 <script src="/resources/testharness.js"></script>
 <script src="/resources/testharnessreport.js"></script>
 <body>
 <div id="named"></div>
 <script>
-// WebIDL: [Global] Window's prototype is its named properties object
-// (WindowProperties), whose prototype is Window.prototype, then
-// EventTarget.prototype, then Object.prototype.
+// WebIDL 3.7.3 (create an interface prototype object, step 2): a [Global]
+// interface that supports named properties - Window - gets its named
+// properties object (WindowProperties) as its interface prototype object's
+// [[Prototype]]; 3.7.4 (create a named properties object, step 2): that
+// object's [[Prototype]] is the inherited interface's prototype object. So:
+// window -> Window.prototype -> WindowProperties -> EventTarget.prototype ->
+// Object.prototype, as upstream html/browsers/the-window-object/
+// window-prototype-chain.html asserts. Chrome 157, Firefox 161 and Safari
+// (WebKit 22625) all build this chain (probe 2026-12-11, GH #246).
 
 test(() => {
-  const wp = Object.getPrototypeOf(window);
-  assert_equals(Object.getPrototypeOf(wp), Window.prototype);
-}, "window's prototype is the named properties object, whose prototype is Window.prototype");
+  assert_equals(Object.getPrototypeOf(window), Window.prototype);
+  const wp = Object.getPrototypeOf(Window.prototype);
+  assert_not_equals(wp, EventTarget.prototype, "the named properties object sits between them");
+  assert_not_equals(wp, Object.prototype);
+}, "window's prototype is Window.prototype, whose prototype is the named properties object");
 
 test(() => {
-  assert_equals(Object.getPrototypeOf(Window.prototype), EventTarget.prototype);
+  const wp = Object.getPrototypeOf(Window.prototype);
+  assert_equals(Object.getPrototypeOf(wp), EventTarget.prototype);
   assert_equals(Object.getPrototypeOf(EventTarget.prototype), Object.prototype);
-}, "Window.prototype inherits from EventTarget.prototype");
+}, "the named properties object inherits from EventTarget.prototype");
 
 test(() => {
   assert_true(window instanceof Window, "Window");
@@ -28,7 +38,11 @@ test(() => {
 }, "window is an instance of Window and EventTarget");
 
 test(() => {
-  assert_equals(Object.getPrototypeOf(window)[Symbol.toStringTag], "WindowProperties");
+  // WebIDL 3.7.4: the class string of a named properties object is the
+  // interface's identifier followed by "Properties".
+  const wp = Object.getPrototypeOf(Window.prototype);
+  assert_equals(wp[Symbol.toStringTag], "WindowProperties");
+  assert_equals(Object.prototype.toString.call(wp), "[object WindowProperties]");
   assert_equals(String(window), "[object Window]");
 }, "the named properties object and the window stringify as WebIDL says");
 
@@ -45,7 +59,13 @@ test(() => {
 }, "Window's accessors behave through the chain");
 
 test(() => {
-  assert_equals(typeof Window.prototype.addEventListener, "undefined", "addEventListener is inherited, not own");
+  // EventTarget is not [Global]: its members stay on EventTarget.prototype,
+  // and window, Window.prototype and the named properties object inherit them.
+  assert_false(Object.prototype.hasOwnProperty.call(window, "addEventListener"), "not own on window");
+  assert_false(Object.prototype.hasOwnProperty.call(Window.prototype, "addEventListener"), "not own on Window.prototype");
+  assert_false(Object.prototype.hasOwnProperty.call(Object.getPrototypeOf(Window.prototype), "addEventListener"),
+               "not own on the named properties object");
+  assert_true(Object.prototype.hasOwnProperty.call(EventTarget.prototype, "addEventListener"), "own on EventTarget.prototype");
   assert_equals(EventTarget.prototype.addEventListener, window.addEventListener);
 }, "addEventListener comes from EventTarget.prototype");
 </script>

@@ -8,8 +8,11 @@
 test(() => {
   const C = WebAssembly.Exception;
   assert_equals(C.name, 'Exception');
-  // Golden rule 2: Firefox/Safari retain length 1; the two-argument spec is older.
-  assert_equals(C.length, 1);
+  // Exception(exceptionTag, payload, optional options): WebIDL length 2, as the
+  // Wasm JS API IDL, WebAssembly/spec#2123 and upstream WPT 288c467d35
+  // (2026-03-30) say and Chrome ships; Firefox 161 and Safari still answer 1
+  // (golden rule 2, the v8up ruling: spec + WPT + Chrome).
+  assert_equals(C.length, 2);
   assert_equals(C.prototype.constructor, C);
   const tag = new WebAssembly.Tag({parameters:[]});
   assert_throws_js(TypeError, () => C(tag, []));
@@ -20,7 +23,13 @@ test(() => {
     return Reflect.get(t, key, receiver);
   }});
   const made = Reflect.construct(C, [tag, [], {get traceStack(){seen.push('traceStack'); return true;}}], target);
-  assert_array_equals(seen, ['prototype', 'traceStack']);
+  // WebIDL's interface object steps convert the arguments (step 7, overload
+  // resolution: the options dictionary's traceStack) before step 8 internally
+  // creates the object and reads NewTarget.prototype. Firefox 161 reads
+  // payload, traceStack, prototype; Safari payload, prototype (no traceStack);
+  // Chrome 157 prototype first (probe 2026-12-11, GH #246): the majority is
+  // the spec's order (golden rule 2).
+  assert_array_equals(seen, ['traceStack', 'prototype']);
   assert_equals(Object.getPrototypeOf(made), proto);
   const sentinel = {};
   assert_throws_exactly(sentinel, () => new C(tag, [], {get traceStack(){throw sentinel;}}));
