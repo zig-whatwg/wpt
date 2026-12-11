@@ -43,10 +43,16 @@ test(t => {
 }, 'Outline uses width/style/color order, leaves offset alone, and none retains computed width');
 test(t => {
   const root = fixture(t);
-  root.style.cssText = 'color:blue;caret-color:auto red;accent-color:currentColor';
-  assert_equals(root.style.caretColor, 'auto red');
+  // caret-color: auto | <color> [auto | <color>]? (CSS UI 4, csswg-drafts
+  // 0f8c892d93, 2026-04-06): an auto first value stands alone, so "auto red"
+  // is invalid. Chrome 157, Firefox 161 and Safari's WebKit 22625 ship only
+  // the one-value form (lane conf3 probe, 2026-12-11).
+  root.style.cssText = 'color:blue;caret-color:currentcolor red;accent-color:currentColor';
+  assert_equals(root.style.caretColor, 'currentcolor red');
   assert_equals(getComputedStyle(root).caretColor, 'rgb(0, 0, 255) rgb(255, 0, 0)');
   assert_equals(getComputedStyle(root).accentColor, 'rgb(0, 0, 255)');
+  root.style.caretColor = 'auto red';
+  assert_equals(root.style.caretColor, 'currentcolor red', 'an auto first value stands alone');
   root.style.caretColor = 'red auto';
   assert_equals(root.style.caretColor, 'red auto');
   assert_equals(getComputedStyle(root).caretColor, 'rgb(255, 0, 0)');

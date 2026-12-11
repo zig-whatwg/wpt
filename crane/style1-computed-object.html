@@ -16,7 +16,15 @@ test(() => {
   assert_greater_than(s.length, 50, "every supported longhand");
   const names = [];
   for (let i = 0; i < s.length; i++) names.push(s.item(i));
-  assert_array_equals(names, names.slice().sort(), "lexicographic order");
+  // Standard longhands first, then vendor-prefixed ones, each group in code
+  // point order: upstream css/cssom/getComputedStyle-property-order.html's
+  // comparator. Chrome 157, Firefox 161 and Safari's WebKit 22625 enumerate
+  // this way (lane conf3 probe, 2026-12-11); a plain sort() would put
+  // "-webkit-..." before "accent-color", which no browser does.
+  const prefixed = name => name.startsWith("-");
+  const sorted = names.slice().sort((a, b) =>
+    prefixed(a) != prefixed(b) ? (prefixed(a) ? 1 : -1) : (a < b ? -1 : a > b ? 1 : 0));
+  assert_array_equals(names, sorted, "lexicographic order, standard names before prefixed ones");
   assert_equals(s.item(100000), "");
   assert_equals(s.cssText, "", "cssText of a computed declaration");
 }, "The declarations are every supported longhand, in order");

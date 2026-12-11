@@ -99,10 +99,23 @@ promise_test(async test => {
   await promise_rejects_dom(test, "NotAllowedError", sheet.replace("a {}"), "replace needs a constructed sheet");
 }, "replace() replaces the rules in a task");
 
-test(() => {
+test(t => {
   const s = new CSSStyleSheet({ baseURL: "https://example.com/dir/" });
   s.replaceSync("a { background-image: url(img.png) }");
-  assert_equals(s.cssRules[0].style.backgroundImage, 'url("https://example.com/dir/img.png")');
+  // A specified url() serializes as written; the base URL resolves it in the
+  // computed value (upstream CSSStyleSheet-constructable-baseURL.html reads
+  // it the same way). Firefox 161 and Safari's WebKit 22625 give exactly
+  // these values; Chrome 157 keeps url("img.png") specified too but ignores
+  // baseURL (lane conf3 probe, 2026-12-11).
+  assert_equals(s.cssRules[0].style.backgroundImage, 'url("img.png")', "specified");
+  const host = document.createElement("div");
+  document.body.append(host);
+  t.add_cleanup(() => host.remove());
+  const root = host.attachShadow({ mode: "open" });
+  const a = document.createElement("a");
+  root.append(a);
+  root.adoptedStyleSheets = [s];
+  assert_equals(getComputedStyle(a).backgroundImage, 'url("https://example.com/dir/img.png")', "computed");
   assert_throws_dom("NotAllowedError", () => new CSSStyleSheet({ baseURL: "https://[" }));
 }, "A constructed sheet's base URL");
 </script>

@@ -1,6 +1,15 @@
 <!doctype html>
-<title>CSS Syntax non-ASCII codepoints: complete range coverage</title>
-<!-- Adapted from WPT css/css-syntax/non-ascii-codepoints.html, correcting its missing range comma. -->
+<title>CSS Syntax non-ASCII codepoints: every non-ASCII code point is an ident code point, as in the browsers</title>
+<!-- Adapted from WPT css/css-syntax/non-ascii-codepoints.html, correcting its missing range comma.
+     The spec's "non-ASCII ident code point" lists only some ranges (csswg-drafts f1792dd1eb,
+     2022-03-23, CSSWG #7129: "the same list that HTML allows in custom element names"). No browser
+     ships it: Chrome 157, Firefox 161 and Safari's WebKit 22625 treat every code point at or above
+     U+0080 as an ident code point (lane conf3 probe, 2026-12-11), and dom/nodes/
+     ParentNode-querySelector-escapes.html asserts that #\u{A0} and #\u{2003} match. HTML has since
+     relaxed custom element names (whatwg/html#7991), and the spec editor reopened #7129 (Agenda+,
+     2026-10-12) to go back to "anything non-ASCII". Crane follows the browsers (golden rule 2,
+     ruling conf3-2); the code points between the spec's ranges are asserted as the browsers answer.
+     Revisit when #7129 is resolved. -->
 <script src="/resources/testharness.js"></script>
 <script src="/resources/testharnessreport.js"></script>
 
@@ -23,19 +32,20 @@ function testValid(cp) {
   }, `Codepoint U+${cp.toString(16)} is a valid 'non-ASCII ident codepoint'.`)
 }
 
-function testInvalid(cp) {
+function testBetweenRanges(cp) {
   // Just skip if the codepoint is outside the possible range.
   if(cp > 0x1ffff) return;
+  // Outside the spec's ranges, but an ident code point in all three browsers.
   test(()=>{
-    assert_false(validIdentChar(cp));
-  }, `Codepoint U+${cp.toString(16)} is not a 'non-ASCII ident codepoint'.`)
+    assert_true(validIdentChar(cp));
+  }, `Codepoint U+${cp.toString(16)} outside the spec's ranges is an ident codepoint, as in the browsers.`)
 }
 
 function testValidRanges(ranges) {
   // Takes an array of codepoints or codepoints ranges,
   // and tests whether the start, end, and middle of
-  // each range is valid, and confirms that the
-  // start/end of the regions between them are invalid.
+  // each range is valid, and that the start/end of the
+  // regions between them are valid too, as in the browsers.
 
   for(const range of ranges) {
     if(typeof range == "number") {
@@ -48,17 +58,17 @@ function testValidRanges(ranges) {
     }
     testValid(range[1]);
   }
-  testInvalid(0x80);
+  testBetweenRanges(0x80);
   var lastTested = 0x80;
   for(const range of ranges) {
     if(typeof range == "number") {
-      if(range-1 != lastTested) testInvalid(range-1);
-      testInvalid(range+1);
+      if(range-1 != lastTested) testBetweenRanges(range-1);
+      testBetweenRanges(range+1);
       lastTested = range+1;
       continue;
     }
-    if(range[0]-1 != lastTested) testInvalid(range[0]-1);
-    testInvalid(range[1]+1);
+    if(range[0]-1 != lastTested) testBetweenRanges(range[0]-1);
+    testBetweenRanges(range[1]+1);
     lastTested = range[1]+1;
   }
 
