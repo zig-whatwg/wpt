@@ -1,0 +1,70 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Element.getBoundingClientRect() and getClientRects() of an element with no box</title>
+<link rel="help" href="https://drafts.csswg.org/cssom-view/#dom-element-getclientrects">
+<link rel="help" href="https://drafts.csswg.org/cssom-view/#element-get-the-bounding-box">
+<meta name="assert" content="An element with no associated box has no client rects and a zero bounding box, whatever its inline width and height say (CSSOM View: getClientRects step 1, get the bounding box step 2). GH #281.">
+<script src="/resources/testharness.js"></script>
+<script src="/resources/testharnessreport.js"></script>
+<div id="none" style="display:none; width:100px; height:50px"></div>
+<div style="display:none"><div id="inner" style="width:100px; height:50px"></div></div>
+<div id="contents" style="display:contents; width:100px; height:50px"></div>
+<template id="tpl"><div style="width:100px; height:50px"></div></template>
+<script>
+function assert_zero_rect(rect, what) {
+  assert_true(rect instanceof DOMRect, what + " is a DOMRect");
+  assert_array_equals(
+    [rect.x, rect.y, rect.width, rect.height, rect.top, rect.right, rect.bottom, rect.left],
+    [0, 0, 0, 0, 0, 0, 0, 0], what + ": x, y, width, height, top, right, bottom, left");
+}
+
+function assert_no_box(element, what) {
+  assert_zero_rect(element.getBoundingClientRect(), what + " getBoundingClientRect()");
+  const list = element.getClientRects();
+  assert_true(list instanceof DOMRectList, what + " getClientRects() is a DOMRectList");
+  assert_equals(list.length, 0, what + " getClientRects().length");
+}
+
+function sized(doc) {
+  const element = doc.createElement("div");
+  element.style.width = "100px";
+  element.style.height = "50px";
+  return element;
+}
+
+test(() => {
+  assert_no_box(sized(document), "a disconnected div");
+}, "A disconnected element with an inline width and height has no box");
+
+test(() => {
+  assert_no_box(document.getElementById("none"), "a display:none div");
+}, "A display:none element with an inline width and height has no box");
+
+test(() => {
+  assert_no_box(document.getElementById("inner"), "a div under a display:none parent");
+}, "An element under a display:none ancestor has no box");
+
+test(() => {
+  assert_no_box(document.getElementById("tpl").content.firstElementChild, "a div in a template's content");
+}, "An element in a template's contents has no box");
+
+test(() => {
+  const doc = document.implementation.createHTMLDocument("");
+  const element = sized(doc);
+  doc.body.append(element);
+  assert_no_box(element, "a div in a document with no browsing context");
+}, "An element of a document with no browsing context has no box");
+
+test(() => {
+  assert_no_box(document.getElementById("contents"), "a display:contents div");
+}, "A display:contents element has no box");
+
+test(() => {
+  const element = document.getElementById("none");
+  const first = element.getBoundingClientRect();
+  const second = element.getBoundingClientRect();
+  assert_not_equals(first, second, "a new DOMRect each call");
+  first.width = 5;
+  assert_equals(element.getBoundingClientRect().width, 0, "the DOMRect is not live");
+}, "Each getBoundingClientRect() call returns a new DOMRect, not a live one");
+</script>
