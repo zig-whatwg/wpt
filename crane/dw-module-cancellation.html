@@ -43,6 +43,11 @@ promise_test(async t => {
   await new Promise(resolve => t.step_timeout(resolve, 1300));
   assert_array_equals(events, []);
 }, "Removing a frame silently destroys its pending module graph");
+// Removing the frame destroys its document, and "destroy a document" aborts
+// it: the import's fetch is cancelled and its tasks discarded, so the promise
+// never settles (Chrome 157). Firefox 161 rejects it with undefined, Safari
+// (WebKit 22625) with a TypeError: no majority on the rejection, so the spec.
+// Golden rule 2 (zig-whatwg/crane#250).
 promise_test(async t => {
   const frame = await moduleFrame(t);
   const events = [];
@@ -52,4 +57,53 @@ promise_test(async t => {
   await new Promise(resolve => t.step_timeout(resolve, 1300));
   assert_array_equals(events, [], "Destroying an import's realm releases its owners without settling the promise");
 }, "Removing a frame silently discards its dynamic import with a parent-realm reaction attached");
+// "Abort a document" (window.stop(); document.open() while the frame
+// navigates, through "stop loading"; the abort of the document a navigation
+// leaves) cancels the import's fetch. The spec discards its tasks, so the
+// promise would never settle; the browsers reject it at once with a TypeError
+// of the import's realm, as for a failed fetch (HostLoadImportedModule step
+// 14.2): window.stop() and document.open() in Chrome 157, Firefox 161 and
+// Safari (WebKit 22625); the navigation in Firefox and Safari (Chrome leaves
+// it pending). Golden rule 2 (zig-whatwg/crane#250).
+function pendingImport(t, frame) {
+  const frameTypeError = frame.contentWindow.TypeError;
+  const events = [];
+  const pending = frame.contentWindow.eval('import("/crane/dw-timing-module-dependency.mjs?pipe=trickle(d1)&' + Math.random() + '")');
+  pending.then(() => events.push("fulfilled"),
+               e => events.push(e instanceof frameTypeError ? "rejected with the frame's TypeError" : "rejected with " + String(e)));
+  return {events, pending};
+}
+for (const [how, end] of [
+  ["window.stop()", frame => frame.contentWindow.stop()],
+  ["Navigating the frame away", frame => frame.src = "/common/blank.html?navigated"],
+]) {
+  promise_test(async t => {
+    const frame = await moduleFrame(t);
+    const {events} = pendingImport(t, frame);
+    end(frame);
+    await new Promise(resolve => t.step_timeout(resolve, 1300));
+    assert_array_equals(events, ["rejected with the frame's TypeError"]);
+  }, `${how} rejects a frame's pending dynamic import with a TypeError of its realm`);
+}
+promise_test(async t => {
+  const frame = await moduleFrame(t);
+  // HTML document open steps, step 8: with a navigation in progress,
+  // "stop loading" - which aborts the document.
+  frame.src = "/common/blank.html?pipe=trickle(d3)";
+  const {events} = pendingImport(t, frame);
+  frame.contentDocument.open();
+  frame.contentDocument.close();
+  await new Promise(resolve => t.step_timeout(resolve, 1300));
+  assert_array_equals(events, ["rejected with the frame's TypeError"]);
+}, "document.open() while the frame navigates rejects its pending dynamic import with a TypeError of its realm");
+promise_test(async t => {
+  const frame = await moduleFrame(t);
+  // With no navigation in progress, document.open() aborts nothing (its step
+  // 8): the import loads, as in Chrome 157, Firefox 161 and Safari.
+  const {events, pending} = pendingImport(t, frame);
+  frame.contentDocument.open();
+  frame.contentDocument.close();
+  await Promise.race([pending.catch(() => {}), new Promise(resolve => t.step_timeout(resolve, 5000))]);
+  assert_array_equals(events, ["fulfilled"]);
+}, "document.open() with no navigation in progress leaves a frame's dynamic import loading");
 </script>
