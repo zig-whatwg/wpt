@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<meta charset="utf-8">
+<title>test_driver.minimize_window from a popup minimizes the popup's window, not the test window's</title>
+<link rel="help" href="https://w3c.github.io/webdriver/#minimize-window">
+<link rel="help" href="https://html.spec.whatwg.org/multipage/interaction.html#update-the-visibility-state">
+<script src="/resources/testharness.js"></script>
+<script src="/resources/testharnessreport.js"></script>
+<script src="/resources/testdriver.js"></script>
+<script src="/resources/testdriver-vendor.js"></script>
+<script>
+// The shape upstream's popup minimize tests take since web-platform-tests
+// 5f9b51009f (infrastructure/testdriver/minimize_restore_popup.html,
+// pageswap-push-navigation-hidden-document.html): the popup is its own page
+// without testharness, and test_driver.set_test_context(window.opener) sends
+// its actions to this window's queue with the popup as their context
+// (testdriver-extra.js create_context_action). wptrunner's ActionContext then
+// switches to the popup's window before Minimize Window, whose "current
+// top-level browsing context" is the popup's (WebDriver 11.8.4), and back:
+// chromedriver's ExecuteMinimizeWindow minimizes session->window
+// (window_commands.cc), Marionette's minimizeWindow this.getCurrentWindow()
+// (remote/marionette/driver.sys.mjs). Set Window Rect "restores the window",
+// which does not return until the active document is visible (WebDriver
+// 11.8.2, "restore the window"). wpt.fyi stable 9145fa2dc4, upstream's
+// minimize_restore_popup.html: all three hide the popup; Firefox 162 reads
+// "visible" after set_window_rect, Chrome 159 and Safari 27.2 still read
+// "hidden" - Crane follows the spec's step and Firefox.
+promise_test(async t => {
+  window.events = [];
+  const done = new Promise(resolve => window.done = resolve);
+  const popup = window.open("resources/td-minimize-window-popup.html");
+  t.add_cleanup(() => popup.close());
+  await done;
+  assert_array_equals(window.events, [
+    "popup visible, opener visible",
+    "minimized: popup hidden, opener visible",
+    "restored: popup visible, opener visible",
+  ]);
+  assert_equals(document.visibilityState, "visible", "the test window stays visible");
+}, "minimize_window and set_window_rect act on the popup whose action it is");
+</script>

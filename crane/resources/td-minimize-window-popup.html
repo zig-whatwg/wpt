@@ -1,0 +1,25 @@
+<!DOCTYPE html>
+<meta charset="utf-8">
+<!-- The popup of crane/td-minimize-window-popup.html. Like upstream's
+     infrastructure/testdriver/resources/minimize_restore_popup.html (wpt
+     5f9b51009f), it loads testdriver alone, no testharness, so its actions go to
+     the opener's queue with this window as their context. -->
+<script src="/resources/testdriver.js"></script>
+<script src="/resources/testdriver-vendor.js"></script>
+<script>
+test_driver.set_test_context(window.opener);
+
+onload = async () => {
+  const record = s => window.opener.events.push(s);
+  try {
+    record("popup " + document.visibilityState + ", opener " + window.opener.document.visibilityState);
+    const rect = await test_driver.minimize_window();
+    record("minimized: popup " + document.visibilityState + ", opener " + window.opener.document.visibilityState);
+    await test_driver.set_window_rect(rect);
+    record("restored: popup " + document.visibilityState + ", opener " + window.opener.document.visibilityState);
+  } catch (e) {
+    record("error: " + e);
+  }
+  window.opener.done();
+};
+</script>
