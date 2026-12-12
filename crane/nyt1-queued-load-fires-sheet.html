@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<meta charset="utf-8">
+<title>The load event "the end" queued when a style sheet stopped delaying it fires even when a later task inserts a script</title>
+<link rel="help" href="https://html.spec.whatwg.org/multipage/parsing.html#the-end">
+<script src="/resources/testharness.js"></script>
+<script src="/resources/testharnessreport.js"></script>
+<body>
+<script>
+// HTML "the end" step 10 spins the event loop until nothing delays the load
+// event; step 11 then queues the task that fires load, and that task fires it
+// whatever happened in between. Here the style sheet is the last thing that delays
+// the load event, and its load handler arms a 0 ms timer that inserts a script
+// answered after 2 s. Chrome 157 and Firefox 161 fire the window's load before
+// that timer runs: Blink fires it inside the completion check that ends each
+// resource load (ResourceLoadObserverForFrame::DidFinishLoading ->
+// Document::CheckCompleted), Gecko when its load group empties
+// (nsDocLoader::DocLoaderIsEmpty). The late script cannot delay a load that
+// was already queued, so the window's load comes before the script's (GitHub
+// #119: nytimes.com, whose timers keep inserting ad scripts and images, never
+// reached load when every queued load task was dropped this way).
+const events = [];
+let scriptDone;
+const scriptLoaded = new Promise(resolve => { scriptDone = resolve; });
+function sheetLoaded() {
+  events.push('sheet-load');
+  setTimeout(() => {
+    const script = document.createElement('script');
+    script.src = '/common/slow.py?delay=2000';
+    script.onload = script.onerror = () => { events.push('script-load'); scriptDone(); };
+    document.head.append(script);
+    events.push('script-inserted');
+  }, 0);
+}
+const windowLoaded = new Promise(resolve => addEventListener('load', () => { events.push('window-load'); resolve(); }));
+promise_test(async () => {
+  await windowLoaded;
+  await scriptLoaded;
+  assert_less_than(events.indexOf('window-load'), events.indexOf('script-load'),
+                   'the window load event comes before the late script\'s load: ' + events.join(', '));
+}, 'a queued load event is not dropped for a script that a task run before it inserts');
+</script>
+<link rel="stylesheet" href="/common/empty.css?pipe=trickle(d0.5)" onload="sheetLoaded()">

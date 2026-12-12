@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<meta charset="utf-8">
+<title>When an async script is the last thing delaying the load event, a script a task inserts before the load check still delays it</title>
+<link rel="help" href="https://html.spec.whatwg.org/multipage/parsing.html#the-end">
+<script src="/resources/testharness.js"></script>
+<script src="/resources/testharnessreport.js"></script>
+<body>
+<script>
+// The pin beside nyt1-queued-load-fires.html: when what stops delaying the
+// load event is an async script, the browsers check for the load in a task of
+// its own, and a script inserted by a task that runs first delays the load.
+// Blink: ScriptRunner releases its load event delay with
+// Document::DecrementLoadEventDelayCount, which posts the check
+// (CheckLoadEventSoon -> load_event_delay_timer_ -> CheckCompleted);
+// WebKit: Document::decrementLoadEventDelayCount starts
+// m_loadEventDelayTimer (0 s) -> checkCompleted. Chrome 157 waits for the
+// late script here; Firefox 161 fires load first, as HTML "the end" step 11's
+// queued task does - the Chrome + Safari majority by mechanism (nyt1 probe F).
+const events = [];
+let lateDone;
+const lateLoaded = new Promise(resolve => { lateDone = resolve; });
+function asyncScriptLoaded() {
+  events.push('async-script-load');
+  setTimeout(() => {
+    const script = document.createElement('script');
+    script.src = '/common/slow.py?delay=1000';
+    script.onload = script.onerror = () => { events.push('late-script-load'); lateDone(); };
+    document.head.append(script);
+    events.push('late-script-inserted');
+  }, 0);
+}
+const windowLoaded = new Promise(resolve => addEventListener('load', () => { events.push('window-load'); resolve(); }));
+promise_test(async () => {
+  await lateLoaded;
+  await windowLoaded;
+  assert_less_than(events.indexOf('late-script-load'), events.indexOf('window-load'),
+                   'the late script delays the window load event: ' + events.join(', '));
+}, 'a script inserted before the load check that follows an async script\'s end delays the load');
+</script>
+<script async src="/common/slow.py?delay=500" onload="asyncScriptLoaded()"></script>
